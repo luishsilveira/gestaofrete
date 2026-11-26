@@ -77,9 +77,14 @@ export async function comTempoLimite(promessa, ms, msg) {
 // Converte entidades (nomeadas e numéricas), tira as tags e os espaços sobrando.
 const ENTIDADES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", ordm: 'º', ordf: 'ª', deg: '°', ndash: '–', mdash: '—', hellip: '…', laquo: '«', raquo: '»' };
 const ACENTOS = { acute: '\u0301', grave: '\u0300', circ: '\u0302', tilde: '\u0303', uml: '\u0308', cedil: '\u0327' };
+// Texto UTF-8 lido como Latin-1 pela transportadora ("NegÃ³cio" → "Negócio").
+export function consertarAcentos(s) {
+  if (!/[ÃÂ][\u0080-\u00BF]/.test(s) || /[^\u0000-\u00FF]/.test(s)) return s;
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(s, (c) => c.charCodeAt(0))); } catch { return s; }
+}
 export function limparTexto(t) {
   if (t == null) return t;
-  let s = String(t);
+  let s = consertarAcentos(String(t));
   for (let i = 0; i < 2; i++) { // às vezes vem codificado duas vezes (&amp;Atilde;)
     s = s.replace(/&#x([0-9a-f]+);?/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
       .replace(/&#(\d+);?/g, (_, d) => String.fromCodePoint(+d))
@@ -98,7 +103,7 @@ export function limparTexto(t) {
 //   'nao_atende' – a transportadora respondeu que não atende o destino (CEP/cidade/região)
 //   'recusou'    – a transportadora respondeu com outra recusa (ex.: peso acima do limite, cliente sem tabela)
 //   'falha'      – não houve resposta útil (rede, tempo esgotado, login, erro do servidor)
-const NAO_ATENDE = /n[ãa]o\s+(atend|h[áa]\s+atendimento|possui\s+atendimento|aten[dt])|sem\s+atendimento|fora\s+da\s+(área|area|abrang)|n[ãa]o\s+(é|e)\s+atendid|localidade\s+(n[ãa]o|inv[áa]lida)|cep\s+(de\s+)?destino\s+(n[ãa]o|inv[áa]lid)|destino\s+n[ãa]o|n[ãa]o\s+(entrega|coleta|trabalha)|sem\s+cobertura|não\s+abrang/i;
+const NAO_ATENDE = /n[ãa]o\s+(atend|h[áa]\s+atendimento|possui\s+atendimento|aten[dt])|sem\s+atendimento|fora\s+da\s+(área|area|abrang)|n[ãa]o\s+(é|e)\s+atendid|localidade\s+(n[ãa]o|inv[áa]lida)|cep\s+(de\s+)?destino\s+(n[ãa]o|inv[áa]lid)|destino\s+n[ãa]o|n[ãa]o\s+(entrega|coleta|trabalha)|sem\s+cobertura|não\s+abrang|nenhuma\s+unidade[\s\S]*atende/i;
 export function tipoDoErro(e) {
   if (!e || !e.respondeu) return 'falha';
   return NAO_ATENDE.test(e.message || '') ? 'nao_atende' : 'recusou';

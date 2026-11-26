@@ -226,8 +226,11 @@ function calc(){
       } else if(o&&!o.ok&&o.tipoErro==='nao_atende'){
         // a própria transportadora informou que não atende o destino: sai do ranking (mesmo que a tabela tenha preço)
         if(ib>=0) res.splice(ib,1);
+        { const k=nao.findIndex(n=>ig.tabela&&n.t.id===ig.tabela); if(k>=0) nao.splice(k,1); }
         nao.push({naoAtendeOnline:true,t:tb?tb.t:{id:'api-'+ig.id,transportadora:o.transportadora},msg:`não atende este destino (informado pela transportadora${o.mensagem?': '+o.mensagem:''})`});
       } else if(o&&!o.ok&&!tb){
+        // a tabela também não cotou: uma linha só, com o motivo da API
+        { const k=nao.findIndex(n=>ig.tabela&&n.t.id===ig.tabela); if(k>=0) nao.splice(k,1); }
         nao.push({t:{id:'api-'+ig.id,transportadora:o.transportadora},msg:o.tipoErro==='recusou'?`recusou a cotação: ${o.mensagem||o.erro}`:`sem resposta da API (${o.erro})`});
       } else if(tb){
         const erro=o&&!o.ok?o.erro:(pend?'consulta online em andamento':'sem resposta da API');
