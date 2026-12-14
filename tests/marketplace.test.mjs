@@ -68,6 +68,18 @@ t('por anúncio: kit com 2 vendas', r.j.anuncios.find((a) => a.codigo === 'D16-5
 }
 r = await api('/api/marketplace?ipi=0');
 t('sem descontar IPI', r.j.pedidos.find((p) => p.numero === '3552').base === 62.97);
+// base nota fiscal: só pedidos com NF autorizada, pela data de emissão da NF
+psql(`INSERT INTO notas_bling (id, numero, serie, data_emissao, situacao, valor_nota) VALUES
+  (9001,'5100','1','2026-01-15 10:00:00-03',5,94),(9002,'5101','1','2026-01-20 10:00:00-03',2,120);
+  UPDATE pedidos_bling SET nota_fiscal_id = 9001 WHERE id = 102; UPDATE pedidos_bling SET nota_fiscal_id = 9002 WHERE id = 103;`);
+r = await api('/api/marketplace?base=nota&de=2026-01-01&ate=2026-01-31');
+t('base nota: só o pedido com NF autorizada na data de emissão', r.j.base === 'nota' && r.j.resumo.pedidos === 1 && r.j.pedidos[0].numero === '3552' && r.j.pedidos[0].nf_numero === '5100');
+r = await api('/api/marketplace?base=nota&de=2026-01-01&ate=2100-01-01');
+t('base nota: aviso dos pedidos sem NF', r.j.avisos.some((x) => /sem nota fiscal vinculada/.test(x)) && r.j.avisos.some((x) => /Base: notas fiscais/.test(x)));
+r = await api('/api/marketplace?base=nota&de=2026-02-01&ate=2026-02-28');
+t('base nota: fora do mês da emissão', r.j.resumo.pedidos === 0);
+r = await api('/api/marketplace?de=2000-01-01&ate=2100-01-01');
+t('base pedido (padrão) continua igual', r.j.base === 'pedido' && r.j.resumo.pedidos === 3);
 r = await api('/api/marketplace?canal=marketplace&de=2000-01-01&ate=lixo');
 t('todos marketplaces e datas inválidas', r.status === 200 && r.j.resumo.pedidos === 3);
 psql(`UPDATE produtos_bling SET peso_bruto = 0 WHERE id = 502; UPDATE app_config SET valor = '[]' WHERE chave = 'valores_fixos';`);

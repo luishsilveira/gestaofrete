@@ -48,6 +48,8 @@ export async function analisarMarketplace(db, opcoes = {}) {
   const ate = dataOk(opcoes.ate) ? opcoes.ate : new Date().toISOString().slice(0, 10);
   const canal = opcoes.canal || 'Mercado Livre';
   const descontarIpi = opcoes.descontarIpi === true;
+  // base do período: 'pedido' (data do pedido) ou 'nota' (pedidos com NF autorizada, pela data de emissão da NF)
+  const base = opcoes.base === 'nota' ? 'nota' : 'pedido';
 
   const params = [de, ate];
   let filtroCanal;
@@ -61,10 +63,12 @@ export async function analisarMarketplace(db, opcoes = {}) {
             COALESCE(p.custo_frete_marketplace, (p.dados->'taxas'->>'custoFrete')::numeric, 0) AS frete,
             (p.dados->'taxas'->>'valorBase')::numeric AS valor_base,
             COALESCE((p.dados->'tributacao'->>'totalIPI')::numeric, (p.dados->>'totalIPI')::numeric, 0) AS ipi,
-            (p.dados->'taxas') IS NOT NULL AS tem_taxas
+            (p.dados->'taxas') IS NOT NULL AS tem_taxas,
+            nf.numero AS nf_numero, nf.serie AS nf_serie, nf.data_emissao AS nf_data, nf.valor_nota AS nf_valor
        FROM pedidos_bling p LEFT JOIN bling_situacoes s ON s.id = p.situacao_id
-      WHERE p.data BETWEEN $1::date AND $2::date AND ${filtroCanal}
-      ORDER BY p.data DESC, p.id DESC LIMIT 3000`, params)).rows;
+       ${base === 'nota' ? 'JOIN' : 'LEFT JOIN'} notas_bling nf ON nf.id = p.nota_fiscal_id${base === 'nota' ? ' AND nf.situacao IN (5, 6, 7)' : ''}
+      WHERE ${base === 'nota' ? `(nf.data_emissao AT TIME ZONE 'America/Sao_Paulo')::date` : 'p.data'} BETWEEN $1::date AND $2::date AND ${filtroCanal}
+      ORDER BY ${base === 'nota' ? 'nf.data_emissao' : 'p.data'} DESC, p.id DESC LIMIT 3000`, params)).rows;
   const ids = pedidos.map((p) => p.id);
   const itens = ids.length ? (await db.query(
     `SELECT i.doc_id, i.seq, i.produto_id, i.codigo, i.descricao, i.quantidade, i.valor, i.valor_total,
@@ -160,6 +164,11 @@ export async function analisarMarketplace(db, opcoes = {}) {
 
   if (nomesSemPeso.size) avisos.add(`Sem peso cadastrado no Bling (ficam fora do rateio pelo peso; configure como valor fixo ou cadastre o peso): ${[...nomesSemPeso].slice(0, 8).join('; ')}${nomesSemPeso.size > 8 ? '…' : ''}.`);
   if (resumo.semTaxas) avisos.add(`${resumo.semTaxas} pedido(s) sem as taxas do marketplace no Bling: considerados sem comissão e sem frete.`);
+  if (base === 'nota') {
+    avisos.add('Base: notas fiscais. Entram os pedidos com NF-e autorizada emitida no período (pela data de emissão); pedidos sem nota importada ficam de fora.');
+    const sem = +(await db.query(`SELECT COUNT(*) AS n FROM pedidos_bling p WHERE p.data BETWEEN $1::date AND $2::date AND ${filtroCanal} AND p.nota_fiscal_id IS NULL`, params)).rows[0].n;
+    if (sem) avisos.add(`${sem} pedido(s) do período (pela data do pedido) ainda sem nota fiscal vinculada, fora desta análise.`);
+  }
   if (!fixos.length) avisos.add('Nenhum componente com valor fixo configurado (ex.: lacre a R$ 0,18): tudo é rateado pelo peso.');
   for (const k of ['total', 'comissao', 'frete', 'ipi', 'liquido', 'base']) resumo[k] = r2(resumo[k]);
   resumo.precoCheio = r2(resumo.precoCheio); resumo.desconto = r2(resumo.desconto);
@@ -169,5 +178,5 @@ export async function analisarMarketplace(db, opcoes = {}) {
   resumo.porKg = resumo.pesoVar > 0 ? r4((resumo.base - resumo.fixo) / resumo.pesoVar) : null;
   resumo.pctRetido = resumo.total > 0 ? Math.round((resumo.comissao + resumo.frete) / resumo.total * 1000) / 10 : null;
 
-  return { periodo: { de, ate }, canal, descontarIpi, resumo, produtos, anuncios, pedidos: linhasPedidos, fixos, avisos: [...avisos] };
+  return { periodo: { de, ate }, canal, base, descontarIpi, resumo, produtos, anuncios, pedidos: linhasPedidos, fixos, avisos: [...avisos] };
 }

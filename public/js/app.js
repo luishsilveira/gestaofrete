@@ -513,18 +513,19 @@ function baixarXLSX(nome,planilhas){
   baixarArquivo(nome,new Blob([...partes,...central,new Uint8Array(fim.buffer)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
 }
 document.querySelectorAll('#mkt [data-dias]').forEach(b=>b.onclick=()=>{ $('m_de').value=diasAtras(+b.dataset.dias); $('m_ate').value=hojeISO(); carregarMkt(); });
-['m_de','m_ate','m_canal','m_ipi'].forEach(id=>$(id).addEventListener('change',()=>carregarMkt()));
+['m_de','m_ate','m_canal','m_ipi','m_base'].forEach(id=>$(id).addEventListener('change',()=>carregarMkt()));
 $('m_fixos_btn').onclick=()=>{ $('m_fixos').classList.toggle('hide'); if(!$('m_fixos').classList.contains('hide')) carregarFixos(); };
 async function carregarMkt(){
   if(!$('m_de').value){ $('m_de').value=diasAtras(30); $('m_ate').value=hojeISO(); }
   $('m_out').innerHTML='<div class="card small">Calculando…</div>';
-  try{ const q=new URLSearchParams({de:$('m_de').value,ate:$('m_ate').value,canal:$('m_canal').value,ipi:$('m_ipi').checked?'1':'0'});
+  try{ const q=new URLSearchParams({de:$('m_de').value,ate:$('m_ate').value,canal:$('m_canal').value,ipi:$('m_ipi').checked?'1':'0',base:$('m_base').value});
     MKT=await api('/api/marketplace?'+q); desenharMkt(); }
   catch(e){ $('m_out').innerHTML='<div class="card small err">Erro: '+esc(e.message)+'</div>'; }
 }
 function desenharMkt(){
   const d=MKT, r=d.resumo, canal=d.canal==='marketplace'?'marketplaces':d.canal;
   if(!r.pedidos){ $('m_out').innerHTML=`<div class="card small">Nenhum pedido de ${esc(canal)} importado entre ${dataBR(d.periodo.de)} e ${dataBR(d.periodo.ate)}.</div>`; return; }
+  const NOTA=d.base==='nota';
   const pc=v=>r.total>0?(v/r.total*100):0;
   const fatias=[['Comissão',r.comissao,'f-com'],['Frete',r.frete,'f-fre'],...(d.descontarIpi?[['IPI',r.ipi,'f-ipi']]:[]),['Mercadoria',r.base,'f-mer']];
   const kpi=(t,v,sub='')=>`<div class="kpi"><span>${t}</span><b>${v}</b>${sub?`<small>${sub}</small>`:''}</div>`;
@@ -561,8 +562,8 @@ function desenharMkt(){
     <p class="small">Por kg = (recebido − lacres e demais itens de valor fixo) ÷ peso dos itens rateados pelo peso.</p></div>
   <div class="card"><div class="hist-top"><h2 style="margin:0">Pedidos (${d.pedidos.length})</h2><span style="flex:1"></span><button class="btn btn2 btn-mini" id="m_xlsx">Exportar Excel</button><button class="btn btn2 btn-mini" id="m_csv2">Exportar CSV</button></div>
     <p class="small">Clique num pedido para ver o rateio por componente.${d.pedidos.length>500?' Mostrando os 500 mais recentes; a exportação traz todos.':''} O Excel tem duas abas: Pedidos e Rateio por componente.</p>
-    <div class="tbl-wrap"><table id="m_ped"><tr><th>Nº</th><th>Nº loja</th><th title="Data do pedido de venda no Bling">Data do pedido</th><th>Cliente</th><th class="n" title="Preço dos itens × quantidade, como no painel de vendas do marketplace (sem IPI)">Preço cheio</th><th class="n" title="Preço cheio − vendido (promoção, cupom, preço por quantidade…)">Desconto</th><th class="n" title="Valor base no marketplace (o que o comprador pagou)">Vendido</th><th class="n">Comissão</th><th class="n">Frete</th><th class="n">IPI</th><th class="n">Líquido</th><th class="n">Mercadoria</th></tr>
-    ${d.pedidos.slice(0,500).map((p,i)=>`<tr class="lin" data-i="${i}"><td>${esc(p.numero)}</td><td class="small">${esc(p.numero_loja||'')}</td><td>${dataBR(p.data)}</td><td>${esc(p.cliente||'')}</td>
+    <div class="tbl-wrap"><table id="m_ped"><tr><th>Nº</th><th>Nº loja</th><th title="Data do pedido de venda no Bling">Data do pedido</th>${NOTA?'<th>NF</th><th title="Data de emissão da nota fiscal">Data da NF</th>':''}<th>Cliente</th><th class="n" title="Preço dos itens × quantidade, como no painel de vendas do marketplace (sem IPI)">Preço cheio</th><th class="n" title="Preço cheio − vendido (promoção, cupom, preço por quantidade…)">Desconto</th><th class="n" title="Valor base no marketplace (o que o comprador pagou)">Vendido</th><th class="n">Comissão</th><th class="n">Frete</th><th class="n">IPI</th><th class="n">Líquido</th><th class="n">Mercadoria</th></tr>
+    ${d.pedidos.slice(0,500).map((p,i)=>`<tr class="lin" data-i="${i}"><td>${esc(p.numero)}</td><td class="small">${esc(p.numero_loja||'')}</td><td>${dataBR(p.data)}</td>${NOTA?`<td>${esc(p.nf_numero||'')}${p.nf_serie?'<span class="small">/'+esc(p.nf_serie)+'</span>':''}</td><td>${dataBR(p.nf_data)}</td>`:''}<td>${esc(p.cliente||'')}</td>
       <td class="n">${brl(+p.preco_cheio)}</td><td class="n">${Math.abs(+p.desconto)>0.005?`<b class="${+p.desconto>0?'aviso':''}">${brl(+p.desconto)}</b>`:'—'}</td><td class="n">${brl(+p.total)}${Math.abs(+p.total_bling-+p.total)>0.01?`<br><span class="small" title="Total do pedido no Bling (preço de lista + IPI)">Bling: ${brl(+p.total_bling)}</span>`:''}</td><td class="n">${brl(+p.comissao)}</td><td class="n">${brl(+p.frete)}</td><td class="n">${brl(+p.ipi)}</td><td class="n">${brl(p.liquido)}</td><td class="n">${brl(p.base)}</td></tr>`).join('')}</table></div></div>`;
   // detalhe de um produto/anúncio: todos os pedidos (e componentes) que entraram na linha
   const RATEIO={fixo:'valor fixo',peso:'pelo peso','sem peso':'sem peso',quantidade:'pela quantidade'};
@@ -584,13 +585,13 @@ function desenharMkt(){
   $('m_ped').querySelectorAll('tr.lin').forEach(tr=>tr.onclick=()=>{
     const nx=tr.nextElementSibling; if(nx&&nx.classList.contains('comp')){ nx.remove(); return; }
     const p=d.pedidos[+tr.dataset.i];
-    tr.insertAdjacentHTML('afterend',`<tr class="comp"><td></td><td colspan="11">${p.aviso?`<span class="small aviso">${esc(p.aviso)}</span>`:`<table class="mini"><tr><th>Componente</th><th class="n">Qtd.</th><th class="n">Peso</th><th>Rateio</th><th class="n">Recebido</th><th class="n">Por unidade</th><th class="n">Por kg</th></tr>
+    tr.insertAdjacentHTML('afterend',`<tr class="comp"><td></td><td colspan="${NOTA?13:11}">${p.aviso?`<span class="small aviso">${esc(p.aviso)}</span>`:`<table class="mini"><tr><th>Componente</th><th class="n">Qtd.</th><th class="n">Peso</th><th>Rateio</th><th class="n">Recebido</th><th class="n">Por unidade</th><th class="n">Por kg</th></tr>
       ${p.componentes.map(c=>`<tr><td>${esc(c.codigo||'')} ${esc(c.nome||'')}</td><td class="n">${n2(c.qtd,0)}</td><td class="n">${c.peso>0?n2(c.peso,3)+' kg':'—'}</td><td class="small">${c.rateio==='fixo'?'valor fixo':c.rateio==='peso'?'pelo peso':c.rateio==='sem peso'?'<span class="aviso">sem peso: fora do rateio</span>':'pela quantidade'}</td>
         <td class="n">${brl(c.valor)}</td><td class="n">${c.qtd>0?'R$ '+n2(c.valor/c.qtd,4):'—'}</td><td class="n">${c.peso>0&&!c.fixo?rs4(c.valor/c.peso):'—'}</td></tr>`).join('')}</table>`}</td></tr>`); });
   const nomeArq=ext=>`resultado-${d.canal==='marketplace'?'marketplaces':d.canal}-${d.periodo.de}-a-${d.periodo.ate}.${ext}`;
-  const colsPed=[['Pedido',10],['Nº loja',20],['Data do pedido',14,'data'],['Cliente',34],['Situação',16],['Preço cheio',13,'brl'],['Desconto',12,'brl'],['Vendido (base marketplace)',14,'brl'],['Total no Bling',14,'brl'],['Comissão',12,'brl'],['Frete marketplace',12,'brl'],['IPI',10,'brl'],['Líquido a receber',14,'brl'],['Mercadoria',14,'brl'],['% recebido',10,'pct'],['Peso (kg)',10,'kg'],['Mercadoria por kg',12,'num4']];
+  const colsPed=[['Pedido',10],['Nº loja',20],['Data do pedido',14,'data'],['NF',10],['Data da NF',12,'data'],['Cliente',34],['Situação',16],['Preço cheio',13,'brl'],['Desconto',12,'brl'],['Vendido (base marketplace)',14,'brl'],['Total no Bling',14,'brl'],['Comissão',12,'brl'],['Frete marketplace',12,'brl'],['IPI',10,'brl'],['Líquido a receber',14,'brl'],['Mercadoria',14,'brl'],['% recebido',10,'pct'],['Peso (kg)',10,'kg'],['Mercadoria por kg',12,'num4']];
   const linPed=d.pedidos.map(p=>{ const peso=p.componentes.reduce((s,c)=>s+(+c.peso||0),0);
-    return [p.numero,p.numero_loja||'',String(p.data).slice(0,10),p.cliente||'',p.situacao||'',+p.preco_cheio,+p.desconto,+p.total,+p.total_bling||null,+p.comissao,+p.frete,+p.ipi,p.liquido,p.base,+p.total?Math.round(p.base/+p.total*1000)/10:null,peso?Math.round(peso*1000)/1000:null,peso?Math.round(p.base/peso*10000)/10000:null]; });
+    return [p.numero,p.numero_loja||'',String(p.data).slice(0,10),p.nf_numero||'',p.nf_data?String(p.nf_data).slice(0,10):'',p.cliente||'',p.situacao||'',+p.preco_cheio,+p.desconto,+p.total,+p.total_bling||null,+p.comissao,+p.frete,+p.ipi,p.liquido,p.base,+p.total?Math.round(p.base/+p.total*1000)/10:null,peso?Math.round(peso*1000)/1000:null,peso?Math.round(p.base/peso*10000)/10000:null]; });
   const colsComp=[['Pedido',10],['Nº loja',20],['Data do pedido',14,'data'],['Cliente',30],['Item vendido',14],['Código componente',16],['Componente',40],['Quantidade',10,'int'],['Peso (kg)',10,'kg'],['Rateio',14],['Recebido',12,'brl'],['Recebido por unidade',14,'num4'],['Recebido por kg',12,'num4']];
   const linComp=[]; d.pedidos.forEach(p=>p.componentes.forEach(c=>linComp.push([p.numero,p.numero_loja||'',String(p.data).slice(0,10),p.cliente||'',c.item||'',c.codigo||'',c.nome||'',+c.qtd,c.peso?Math.round(c.peso*1000)/1000:null,
     {fixo:'valor fixo',peso:'pelo peso','sem peso':'sem peso',quantidade:'pela quantidade'}[c.rateio]||c.rateio,c.valor,c.qtd?Math.round(c.valor/c.qtd*10000)/10000:null,c.peso&&!c.fixo?Math.round(c.valor/c.peso*10000)/10000:null])));
