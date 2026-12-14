@@ -545,15 +545,16 @@ function desenharMkt(){
     <div class="faixa-leg small">${fatias.map(([n,v,c])=>`<span><i class="${c}"></i>${n}: R$ ${n2(pc(v))} (${brl(v)})</span>`).join('')}</div>
     <div class="faixa">${fatias.map(([n,v,c])=>`<div class="${c}" style="flex:${Math.max(pc(v),0.5)}" title="${n}: ${brl(v)} (R$ ${n2(pc(v))} de cada R$ 100)">${pc(v)>=6?`<span>${n}<br><b>R$ ${n2(pc(v))}</b></span>`:''}</div>`).join('')}</div></div>
   <div class="card"><div class="hist-top"><h2 style="margin:0">Por produto (componentes dos kits)</h2><button class="btn btn2 btn-mini" id="m_csv">Exportar CSV</button></div>
-    <p class="small">Valor recebido rateado pelo peso de cada componente${d.fixos.length?'; itens com valor fixo ficam com o valor configurado':''}. "% do preço" compara o recebido por unidade com o preço de cadastro no Bling.</p>
+    <p class="small">Clique numa linha para ver os pedidos que a compõem. Valor recebido rateado pelo peso de cada componente${d.fixos.length?'; itens com valor fixo ficam com o valor configurado':''}. "% do preço" compara o recebido por unidade com o preço de cadastro no Bling.</p>
     <div class="tbl-wrap"><table><tr><th>Código</th><th>Produto</th><th class="n">Pedidos</th><th class="n">Quantidade</th><th class="n">Peso</th><th class="n">Recebido</th><th class="n">Por unidade</th><th>Por kg</th><th class="n">Preço cadastro</th><th class="n">% do preço</th></tr>
-    ${d.produtos.map(p=>`<tr><td>${esc(p.codigo||'')}</td><td>${esc(p.nome||'')}${p.fixo?' <span class="badge b-tab">valor fixo</span>':''}</td><td class="n">${p.pedidos}</td><td class="n">${n2(p.qtd,0)}</td>
+    ${d.produtos.map((p,i)=>`<tr class="lin" data-i="${i}"><td>${esc(p.codigo||'')}</td><td>${esc(p.nome||'')}${p.fixo?' <span class="badge b-tab">valor fixo</span>':''}</td><td class="n">${p.pedidos}</td><td class="n">${n2(p.qtd,0)}</td>
       <td class="n">${p.peso>0?n2(p.peso,2)+' kg':'<span class="aviso">sem peso</span>'}</td><td class="n">${brl(p.valor)}</td><td class="n">${p.porUnidade!=null?'R$ '+n2(p.porUnidade,4):'—'}</td>
       <td class="barra">${p.porKg!=null&&!p.fixo?`<div><i style="width:${Math.round(p.porKg/maxKg*100)}%"></i></div><span>${rs4(p.porKg)}</span>`:'—'}</td>
       <td class="n">${p.preco!=null?'R$ '+n2(p.preco,4):'—'}</td><td class="n ${p.pctPreco!=null&&p.pctPreco<100?'dif-pos':''}">${p.pctPreco!=null?n2(p.pctPreco,1)+'%':'—'}</td></tr>`).join('')}</table></div></div>
   <div class="card"><h2>Por anúncio (produto vendido)</h2>
+    <p class="small">Clique numa linha para ver os pedidos de cada anúncio.</p>
     <div class="tbl-wrap"><table><tr><th>Código</th><th>Produto vendido</th><th class="n">Vendas</th><th class="n">Qtd.</th><th class="n">Vendido</th><th class="n">Recebido (mercadoria)</th><th class="n">% recebido</th><th class="n">Recebido por unidade</th><th class="n" title="Componentes com valor fixo (ex.: lacre R$ 0,18/unidade)">Lacres (valor fixo)</th><th class="n">Saldo sem lacres</th><th class="n" title="Peso só dos itens rateados pelo peso (sem os lacres)">Peso</th><th class="n" title="Saldo sem lacres ÷ peso">Por kg</th></tr>
-    ${d.anuncios.map(a=>`<tr><td>${esc(a.codigo||'')}</td><td>${esc(a.nome||'')}${a.kit?' <span class="canal canal-mk">kit</span>':''}</td><td class="n">${a.vendas}</td><td class="n">${n2(a.qtd,0)}</td>
+    ${d.anuncios.map((a,i)=>`<tr class="lin" data-i="${i}"><td>${esc(a.codigo||'')}</td><td>${esc(a.nome||'')}${a.kit?' <span class="canal canal-mk">kit</span>':''}</td><td class="n">${a.vendas}</td><td class="n">${n2(a.qtd,0)}</td>
       <td class="n">${brl(a.total)}</td><td class="n">${brl(a.liquido)}</td><td class="n">${a.pctRecebido!=null?n2(a.pctRecebido,1)+'%':'—'}</td><td class="n">${a.liquidoPorVenda!=null?brl(a.liquidoPorVenda):'—'}</td>
       <td class="n">${a.fixo>0?brl(a.fixo)+`<br><span class="small">${n2(a.qtdFixo,0)} un × ${brl(a.fixo/a.qtdFixo)}</span>`:'—'}</td><td class="n">${brl(a.saldo)}</td>
       <td class="n">${a.pesoVar>0?n2(a.pesoVar,2)+' kg':'—'}</td><td class="n">${a.porKg!=null?rs4(a.porKg):'—'}</td></tr>`).join('')}</table></div>
@@ -563,6 +564,23 @@ function desenharMkt(){
     <div class="tbl-wrap"><table id="m_ped"><tr><th>Nº</th><th>Nº loja</th><th>Data</th><th>Cliente</th><th class="n" title="Preço dos itens × quantidade, como no painel de vendas do marketplace (sem IPI)">Preço cheio</th><th class="n" title="Preço cheio − vendido (promoção, cupom, preço por quantidade…)">Desconto</th><th class="n" title="Valor base no marketplace (o que o comprador pagou)">Vendido</th><th class="n">Comissão</th><th class="n">Frete</th><th class="n">IPI</th><th class="n">Líquido</th><th class="n">Mercadoria</th></tr>
     ${d.pedidos.slice(0,500).map((p,i)=>`<tr class="lin" data-i="${i}"><td>${esc(p.numero)}</td><td class="small">${esc(p.numero_loja||'')}</td><td>${dataBR(p.data)}</td><td>${esc(p.cliente||'')}</td>
       <td class="n">${brl(+p.preco_cheio)}</td><td class="n">${Math.abs(+p.desconto)>0.005?`<b class="${+p.desconto>0?'aviso':''}">${brl(+p.desconto)}</b>`:'—'}</td><td class="n">${brl(+p.total)}${Math.abs(+p.total_bling-+p.total)>0.01?`<br><span class="small" title="Total do pedido no Bling (preço de lista + IPI)">Bling: ${brl(+p.total_bling)}</span>`:''}</td><td class="n">${brl(+p.comissao)}</td><td class="n">${brl(+p.frete)}</td><td class="n">${brl(+p.ipi)}</td><td class="n">${brl(p.liquido)}</td><td class="n">${brl(p.base)}</td></tr>`).join('')}</table></div></div>`;
+  // detalhe de um produto/anúncio: todos os pedidos (e componentes) que entraram na linha
+  const RATEIO={fixo:'valor fixo',peso:'pelo peso','sem peso':'sem peso',quantidade:'pela quantidade'};
+  const detalheLinhas=(tr,ncol,filtro,rotulo,totais=true)=>{
+    const nx=tr.nextElementSibling; if(nx&&nx.classList.contains('comp')){ nx.remove(); return; }
+    const L=[]; d.pedidos.forEach(p=>(p.componentes||[]).forEach(c=>{ if(filtro(c)) L.push({p,c}); }));
+    L.sort((x,y)=>String(y.p.data).localeCompare(String(x.p.data))||String(y.p.numero).localeCompare(String(x.p.numero),'pt-BR',{numeric:true}));
+    const tq=L.reduce((t,x)=>t+(+x.c.qtd||0),0), tp=L.reduce((t,x)=>t+(+x.c.peso||0),0), tv=L.reduce((t,x)=>t+(+x.c.valor||0),0);
+    tr.insertAdjacentHTML('afterend',`<tr class="comp"><td colspan="${ncol}"><div class="small" style="margin:6px 0">${esc(rotulo)}: <b>${new Set(L.map(x=>x.p.id)).size}</b> pedido(s) · ${totais?`${n2(tq,0)} un · ${tp>0?n2(tp,2)+' kg · ':''}`:''}recebido ${brl(tv)}</div>
+      <div class="tbl-wrap"><table class="mini"><tr><th>Pedido</th><th>Nº loja</th><th>Data</th><th>Cliente</th><th>Componente</th><th class="n">Qtd.</th><th class="n">Peso</th><th>Rateio</th><th class="n">Recebido</th><th class="n">Por unidade</th><th class="n">Por kg</th></tr>
+      ${L.map(({p,c})=>`<tr><td>${esc(p.numero)}</td><td class="small">${esc(p.numero_loja||'')}</td><td>${dataBR(p.data)}</td><td>${esc(p.cliente||'')}</td><td class="small">${esc(c.codigo||'')} ${esc(c.nome||'')}</td>
+        <td class="n">${n2(c.qtd,0)}</td><td class="n">${c.peso>0?n2(c.peso,3)+' kg':'—'}</td><td class="small">${c.rateio==='sem peso'?'<span class="aviso">sem peso: fora do rateio</span>':(RATEIO[c.rateio]||c.rateio)}</td>
+        <td class="n">${brl(c.valor)}</td><td class="n">${c.qtd>0?'R$ '+n2(c.valor/c.qtd,4):'—'}</td><td class="n">${c.peso>0&&!c.fixo?rs4(c.valor/c.peso):'—'}</td></tr>`).join('')}</table></div></td></tr>`); };
+  [...$('m_out').querySelectorAll('table')].forEach(t=>{
+    const h=t.rows[0]&&t.rows[0].cells[1]&&t.rows[0].cells[1].textContent;
+    if(h==='Produto') t.querySelectorAll('tr.lin').forEach(tr=>tr.onclick=()=>{ const q=d.produtos[+tr.dataset.i]; detalheLinhas(tr,10,c=>String(c.id)===String(q.id),`${q.codigo||''} ${q.nome||''}`.trim()); });
+    else if(h==='Produto vendido') t.querySelectorAll('tr.lin').forEach(tr=>tr.onclick=()=>{ const q=d.anuncios[+tr.dataset.i]; detalheLinhas(tr,12,c=>String(c.item||'')===String(q.codigo||''),`${q.codigo||''} ${q.nome||''}`.trim(),false); });
+  });
   $('m_ped').querySelectorAll('tr.lin').forEach(tr=>tr.onclick=()=>{
     const nx=tr.nextElementSibling; if(nx&&nx.classList.contains('comp')){ nx.remove(); return; }
     const p=d.pedidos[+tr.dataset.i];

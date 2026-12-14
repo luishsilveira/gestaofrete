@@ -178,7 +178,8 @@ td.barra{min-width:150px}
 td.barra div{display:inline-block;width:80px;height:8px;background:#eeece7;border-radius:4px;vertical-align:middle;margin-right:8px;overflow:hidden}
 td.barra i{display:block;height:100%;background:var(--lima)}
 td.barra span{font-family:'IBM Plex Mono',monospace;font-size:13px}
-#m_ped tr.lin{cursor:pointer}
+#m_ped tr.lin,#m_out tr.lin{cursor:pointer}
+#m_out tr.lin:hover td{background:#faf9f6}
 .faixa-leg{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px}
 .faixa-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 
