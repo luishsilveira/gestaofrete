@@ -420,7 +420,7 @@ async function blingPedidos(url, env, ctx) {
   else if (canal) { params.push(canal); cond.push(`p.canal = $${params.length}`); }
   const r = await comBanco(env, ctx, (db) => db.query(
     `SELECT p.id, p.numero, p.data, p.situacao_id, s.nome AS situacao, p.cliente, p.documento, p.cep, p.cidade, p.uf, p.origem_cep,
-            p.peso_bruto, p.volumes, p.valor_produtos, p.valor_total, p.frete_bling, p.frete_por_conta, p.transportadora_bling,
+            p.peso_bruto, p.volumes, p.valor_produtos, COALESCE((p.dados->'tributacao'->>'totalIPI')::numeric, (p.dados->>'totalIPI')::numeric, 0) AS valor_ipi, p.valor_total, p.frete_bling, p.frete_por_conta, p.transportadora_bling,
             p.importado_em, p.importado_por, p.atualizado_em, p.canal, p.numero_loja, p.custo_frete_marketplace, p.nota_fiscal_id,
             pw.peso_calculado, pw.itens_sem_peso, pw.n_itens,
             c.id AS cotacao_id, c.criado_em AS cotado_em, c.melhor_transportadora, c.melhor_valor, c.melhor_prazo,
@@ -457,7 +457,7 @@ async function blingPropostas(url, env, ctx) {
   if (filtro === 'sem_cotacao') cond.push('c.id IS NULL');
   const r = await comBanco(env, ctx, (db) => db.query(
     `SELECT p.id, p.numero, p.data, p.situacao, p.cliente, p.documento, p.cep, p.cidade, p.uf, p.origem_cep,
-            p.valor_produtos, p.valor_total, p.frete, p.atualizado_em, pw.peso_calculado, pw.itens_sem_peso, pw.n_itens,
+            p.valor_produtos, COALESCE((p.dados->'tributacao'->>'totalIPI')::numeric, (p.dados->>'totalIPI')::numeric, 0) AS valor_ipi, p.valor_total, p.frete, p.atualizado_em, pw.peso_calculado, pw.itens_sem_peso, pw.n_itens,
             c.id AS cotacao_id, c.criado_em AS cotado_em, c.melhor_transportadora, c.melhor_valor, c.transportadora_escolhida, c.valor_escolhido,
             c.usuario AS cotado_por, c.n_cotacoes
        FROM propostas_bling p

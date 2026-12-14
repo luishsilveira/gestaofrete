@@ -943,7 +943,9 @@ function preencherPedido(p){
     if(p.origemPeso==='itens') avisos.push('peso calculado pelos itens (peso dos produtos e componentes dos kits)');
     if(p.avisoItens) avisos.push(p.avisoItens);
     else if(p.pesoItens>0&&Math.abs(p.pesoItens-p.pesoBruto)>Math.max(1,p.pesoBruto*0.05)) avisos.push(`peso pelos itens é ${p.pesoItens.toLocaleString('pt-BR')} kg, diferente do peso do pedido`);
-    const nf=p.valorProdutos||p.valorTotal; if(nf>0) $('nf').value=nf; else avisos.push('valor do pedido zerado: informe o valor da NF');
+    // valor da NF = produtos + IPI (a nota já traz o IPI no valor total)
+    const ipi=p.tipo==='nota'?0:(+p.valorIPI||0), nf=p.valorProdutos?+(p.valorProdutos+ipi).toFixed(2):p.valorTotal;
+    if(nf>0){ $('nf').value=nf; if(ipi>0) avisos.push(`valor da NF = produtos ${brl(p.valorProdutos)} + IPI ${brl(ipi)}`); } else avisos.push('valor do pedido zerado: informe o valor da NF');
     if(p.volumes>0) $('qv').value=p.volumes;
     $('s_cliente').value=p.cliente||''; $('s_pedido').value=p.numero; $('doc_dest').value=p.documento||'';
     mostrarCotacoesDoc(); if(!p.cotacoes) carregarCotacoesDoc();
@@ -1212,7 +1214,7 @@ function cotarDoc(r,p){
   const pesoPedido=+p.peso_bruto||0, pesoItens=+p.peso_calculado||0;
   preencherPedido({tipo:{propostas:'proposta',notas:'nota'}[r]||'pedido',id:p.id,numero:p.numero,cliente:p.cliente,documento:p.documento,cep:p.cep,origemCep:p.origem_cep,
     pesoBruto:pesoPedido||pesoItens||null,origemPeso:pesoPedido?'pedido':pesoItens?'itens':'',pesoItens:pesoItens||null,
-    volumes:+p.volumes||null,valorProdutos:+(p.valor_produtos||p.valor_nota)||null,valorTotal:+p.valor_total||null,freteAtual:+(p.frete_bling||p.frete||p.valor_frete)||null,
+    volumes:+p.volumes||null,valorProdutos:+(p.valor_produtos||p.valor_nota)||null,valorIPI:+p.valor_ipi||0,valorTotal:+p.valor_total||null,freteAtual:+(p.frete_bling||p.frete||p.valor_frete)||null,
     canal:p.canal,transportadora:p.transportadora});
   window.scrollTo({top:0,behavior:'smooth'});
 }
