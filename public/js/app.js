@@ -406,12 +406,12 @@ async function iniciarOnline(){
 
 // ---------- Navegação (menu lateral) ----------
 const TITULOS={calc:'Calcular frete','bling-pedidos':'Bling · Pedidos','bling-propostas':'Bling · Propostas','bling-notas':'Bling · Notas fiscais','bling-produtos':'Bling · Produtos',
-  hist:'Histórico de cotações',div:'Divergências',mkt:'Resultado no marketplace',acesso:'Usuários e perfis',tab:'Tabelas de frete',transp:'Cadastro de transportadoras',integ:'Integrações (APIs)',cfg:'Empresa remetente',json:'Modelo de dados'};
-const SECOES=['calc','tab','transp','ped','hist','div','integ','cfg','json','mkt','acesso'];
+  hist:'Histórico de cotações',div:'Divergências',mkt:'Resultado no marketplace',cadeia:'Proposta → Pedido → Nota',acesso:'Usuários e perfis',tab:'Tabelas de frete',transp:'Cadastro de transportadoras',integ:'Integrações (APIs)',cfg:'Empresa remetente',json:'Modelo de dados'};
+const SECOES=['cadeia','calc','tab','transp','ped','hist','div','integ','cfg','json','mkt','acesso'];
 // ---------- Permissões do perfil do usuário (null = sem servidor: tudo liberado) ----------
 let PERM=null;
 const pode=k=>!PERM||PERM.includes(k);
-const PERM_PAGINA={calc:'menu.calc',tab:'menu.tab',transp:'menu.tab',hist:'menu.hist',div:'menu.div',integ:'menu.integ',cfg:'menu.cfg',json:'menu.json',mkt:'menu.mkt',acesso:'admin.usuarios'};
+const PERM_PAGINA={calc:'menu.calc',tab:'menu.tab',transp:'menu.tab',hist:'menu.hist',div:'menu.div',integ:'menu.integ',cfg:'menu.cfg',json:'menu.json',mkt:'menu.mkt',cadeia:'menu.cadeia',acesso:'admin.usuarios'};
 const podePagina=p=>pode(p.startsWith('bling-')?'menu.bling':PERM_PAGINA[p]);
 const primeiraPagina=()=>{ const a=[...document.querySelectorAll('#menu nav a')].find(a=>!a.classList.contains('hide')&&!a.classList.contains('semperm')); return a?a.dataset.p:'calc'; };
 function aplicarPermissoes(){ document.querySelectorAll('[data-perm]').forEach(e=>e.classList.toggle('semperm',!e.dataset.perm.split(' ').some(pode))); }
@@ -425,7 +425,7 @@ function irPara(p,carregar=true){
   if(('#'+p)!==location.hash) history.replaceState(null,'','#'+p);
   if(!carregar) return;
   if(sec==='ped') mudarRecurso(p.slice(6)); else if(p==='hist') carregarHistorico(); else if(p==='div') analiseDivergencias();
-  else if(p==='transp') carregarCadastroTransp(); else if(p==='integ'){ carregarIntegracoes(); carregarCredenciais(); } else if(p==='mkt') carregarMkt(); else if(p==='acesso') carregarAcesso(); else if(p==='cfg') carregarConfig();
+  else if(p==='transp') carregarCadastroTransp(); else if(p==='integ'){ carregarIntegracoes(); carregarCredenciais(); } else if(p==='mkt') carregarMkt(); else if(p==='cadeia') $('c_prop').focus(); else if(p==='acesso') carregarAcesso(); else if(p==='cfg') carregarConfig();
   window.scrollTo(0,0);
 }
 document.querySelectorAll('#menu a').forEach(a=>a.onclick=e=>{ e.preventDefault(); irPara(a.dataset.p); });
@@ -433,6 +433,41 @@ window.addEventListener('hashchange',()=>irPara(location.hash.slice(1)));
 $('abrir_menu').onclick=()=>document.body.classList.add('menu-aberto'); $('veu').onclick=()=>document.body.classList.remove('menu-aberto');
 const fmtCnpj=c=>String(c||'').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');
 
+// ---------- Proposta → Pedido → Nota ----------
+const SIT_NF={1:'Pendente',2:'Cancelada',3:'Aguardando recibo',4:'Rejeitada',5:'Autorizada',6:'Emitida DANFE',7:'Registrada',8:'Aguardando protocolo',9:'Denegada',10:'Consulta situação',11:'Bloqueada'};
+async function rastrearCadeia(){
+  const q=new URLSearchParams({proposta:$('c_prop').value.trim(),pedido:$('c_ped').value.trim(),nota:$('c_nf').value.trim()});
+  if(![...q.values()].some(Boolean)){ $('c_out').innerHTML='<div class="card small">Informe ao menos um número.</div>'; return; }
+  $('c_out').innerHTML='<div class="card small">Consultando o Bling…</div>';
+  let r; try{ r=await api('/api/bling/cadeia?'+q); }catch(e){ $('c_out').innerHTML=`<div class="card"><div class="aviso">${esc(e.message)}</div></div>`; return; }
+  const E=[['proposta','Proposta (cotação)'],['pedido','Pedido de venda'],['nota','Nota fiscal']];
+  const d=r.docs, v=t=>d[t]&&!d[t].erro?d[t]:null;
+  const num=x=>x==null||x===''?null:+x;
+  const fretes=E.map(([t])=>v(t)?num(v(t).frete):null);
+  const dif=fretes.some(f=>f!=null&&fretes.some(g=>g!=null&&Math.abs(f-g)>0.005));
+  const obsTxt=t=>{ const o=v(t)&&v(t).obs||{}; const k=Object.keys(o); return k.length?k.map(c=>`<div class="small"><b>${esc(c)}</b><br>${esc(o[c])}</div>`).join(''):'<span class="small">—</span>'; };
+  const norm=t=>Object.values(v(t)&&v(t).obs||{}).join(' | ').replace(/\s+/g,' ').trim();
+  const obsIgual=E.map(([t])=>v(t)?norm(t):null).filter(x=>x!=null);
+  const obsDif=obsIgual.length>1&&obsIgual.some(x=>x!==obsIgual[0]);
+  const linha=(rot,fn)=>`<tr><th>${rot}</th>${E.map(([t])=>`<td>${d[t]&&d[t].erro?'':v(t)?fn(v(t),t):'<span class="small">não informado</span>'}</td>`).join('')}</tr>`;
+  $('c_out').innerHTML=`<div class="card"><div class="tbl-wrap"><table class="cad"><tr><th></th>${E.map(([t,n])=>`<th>${n}</th>`).join('')}</tr>
+    ${E.some(([t])=>d[t]&&d[t].erro)?`<tr><th></th>${E.map(([t])=>`<td>${d[t]&&d[t].erro?`<span class="aviso">${esc(d[t].erro)}</span>`:''}</td>`).join('')}</tr>`:''}
+    ${linha('Número',(x,t)=>`<b>${esc(x.numero)}</b>${x.serie?' <span class="small">série '+esc(x.serie)+'</span>':''} <span class="small">(id ${x.id})</span>`)}
+    ${linha('Data',(x,t)=>dataBR(x.data)+(t==='nota'?' <span class="small">emissão</span>':''))}
+    ${linha('Situação',(x,t)=>t==='nota'?esc(SIT_NF[x.situacao]||x.situacao||'—'):esc(x.situacao||'—'))}
+    ${linha('Cliente',x=>esc(x.cliente||'—'))}
+    ${linha('Valor dos produtos',x=>x.valorProdutos!=null?brl(+x.valorProdutos):'—')}
+    ${linha('Valor total',x=>x.valorTotal!=null?brl(+x.valorTotal):'—')}
+    ${linha('Frete',x=>x.frete!=null?`<b>${brl(+x.frete)}</b>`:'—')}
+    <tr><th>Frete — comparação</th><td colspan="3">${fretes.filter(f=>f!=null).length<2?'<span class="small">só há um valor para comparar</span>':dif?'<span class="aviso">Frete diferente entre as etapas: '+E.map(([t,n],i)=>fretes[i]!=null?n.split(' ')[0]+' '+brl(fretes[i]):'').filter(Boolean).join(' · ')+'</span>':'<span class="ok-txt">Frete igual nas etapas</span>'}</td></tr>
+    ${linha('Observações',x=>obsTxt(E.find(([t])=>d[t]===x)[0]))}
+    <tr><th>Observação — comparação</th><td colspan="3">${obsIgual.length<2?'<span class="small">só há um documento para comparar</span>':obsDif?'<span class="aviso">As observações diferem entre as etapas</span>':'<span class="ok-txt">Observações iguais nas etapas</span>'}</td></tr>
+    ${linha('Cotações salvas no sistema',(x,t)=>(r.cotacoes[t]||[]).length?(r.cotacoes[t]).map(c=>`#${c.id} ${esc(c.transportadora||'')} ${brl(+c.total)}`).join('<br>'):'<span class="small">nenhuma</span>')}
+    </table></div></div>
+    <div class="card"><h2>Como o Bling liga os documentos</h2>${r.ligacoes.length?`<div class="tbl-wrap"><table><tr><th>Documento</th><th>Campo</th><th>Valor</th><th>Cita</th><th>Por</th></tr>${r.ligacoes.map(l=>`<tr><td>${esc(l.em)}</td><td class="small">${esc(l.campo)}</td><td class="small">${esc(l.valor)}</td><td>${esc(l.cita)}</td><td>${esc(l.por)}</td></tr>`).join('')}</table></div>`:'<p class="small">Nenhum documento cita o outro por id ou por número nos dados importados.</p>'}</div>
+    <div class="card"><h2>Dados brutos do Bling</h2>${E.map(([t,n])=>v(t)?`<details><summary>${n}</summary><pre class="small" style="white-space:pre-wrap;max-height:380px;overflow:auto">${esc(JSON.stringify(v(t).bruto,null,1))}</pre></details>`:'').join('')}</div>`;
+}
+$('c_go').onclick=rastrearCadeia; ['c_prop','c_ped','c_nf'].forEach(id=>$(id).addEventListener('keydown',e=>{ if(e.key==='Enter') rastrearCadeia(); }));
 // ---------- Integrações ----------
 async function carregarIntegracoes(){
   $('i_lista').innerHTML='<div class="small">Carregando…</div>';

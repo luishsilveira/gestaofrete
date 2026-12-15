@@ -25,7 +25,8 @@
 <a href="#bling-produtos" data-p="bling-produtos" class="bl hide" data-perm="menu.bling"><i>▤</i>Produtos</a>
 <div class="grupo" data-perm="menu.mkt">Vendas</div>
 <a href="#mkt" data-p="mkt" data-perm="menu.mkt"><i>◆</i>Resultado no marketplace</a>
-<div class="grupo" data-perm="menu.hist menu.div">Análises</div>
+<div class="grupo" data-perm="menu.hist menu.div menu.cadeia">Análises</div>
+<a href="#cadeia" data-p="cadeia" data-perm="menu.cadeia"><i>→</i>Proposta → Pedido → Nota</a>
 <a href="#hist" data-p="hist" data-perm="menu.hist"><i>☰</i>Histórico de cotações</a>
 <a href="#div" data-p="div" data-perm="menu.div"><i>△</i>Divergências</a>
 <div class="grupo" data-perm="menu.tab menu.integ">Transportadoras</div>
@@ -182,6 +183,19 @@
 </div>
 </section>
 
+<section id="cadeia" class="hide">
+<div class="card">
+<h2>Proposta → Pedido → Nota fiscal</h2>
+<p class="small">Informe os números de um mesmo negócio (basta um deles, ou os três) para ver as etapas lado a lado, comparar frete e observações e ver por quais campos o Bling liga os documentos.</p>
+<div class="mkt-filtros">
+<div><label>Proposta (cotação)</label><input id="c_prop" inputmode="numeric" placeholder="ex.: 159691"></div>
+<div><label>Pedido de venda</label><input id="c_ped" inputmode="numeric" placeholder="ex.: 4081"></div>
+<div><label>Nota fiscal</label><input id="c_nf" inputmode="numeric" placeholder="ex.: 9543"></div>
+<div><button class="btn" id="c_go">Rastrear</button></div>
+</div>
+</div>
+<div id="c_out"></div>
+</section>
 <section id="mkt" class="hide">
 <div class="mkt-filtros">
 <div><label>De</label><input type="date" id="m_de"></div>

@@ -11,6 +11,7 @@ import { SCHEMA_ACESSO, prepararAcesso, carregarUsuario, exigir, permissaoDaRota
 import { analisarMarketplace, lerFixos, salvarFixos, sugestoesFixos } from './marketplace.js';
 import { SCHEMA_ONLINE, MIGRAR_ONLINE, cotarOnline, testarIntegracao, statusIntegracoes, ativarIntegracao, configuracao, salvarConfiguracao } from './online.js';
 import { SCHEMA_PROPOSTA, configEnvio, salvarConfigEnvio, listarCadastro, salvarCadastro, buscarContatosBling, previaEnvio, enviarProposta } from './propostaBling.js';
+import { rastrear } from './cadeia.js';
 import { SCHEMA_DOCS, buscarPedido, buscarProposta, buscarNota, completarProdutos, gravarPedidos, gravarPropostas, gravarNotas, sincronizarTudo } from './sync.js';
 
 const SCHEMA = `
@@ -604,6 +605,12 @@ export default {
       if (url.pathname === '/api/bling/status') return await blingStatus(env, ctx);
       if (url.pathname === '/api/bling/conectar') return await blingConectar(env, ctx);
       if (url.pathname === '/api/bling/callback') return await blingCallback(url, env, ctx, usuario);
+      if (url.pathname === '/api/bling/cadeia') {
+        if (!blingConfigurado(env)) return json({ erro: 'Integração com o Bling não configurada.' }, 400);
+        const q = (k) => (url.searchParams.get(k) || '').trim();
+        if (!q('proposta') && !q('pedido') && !q('nota')) return json({ erro: 'Informe ao menos um número (proposta, pedido ou nota).' }, 400);
+        return json(await comBanco(env, ctx, (db) => rastrear(env, db, { proposta: q('proposta'), pedido: q('pedido'), nota: q('nota') })));
+      }
       if (url.pathname === '/api/bling/pedido') return await blingPedido(url, env, ctx, usuario);
       if (url.pathname === '/api/bling/pedidos' && request.method === 'GET') return await blingPedidos(url, env, ctx);
       if (url.pathname === '/api/bling/sincronizar' && request.method === 'POST') return await blingSincronizar(env, ctx);

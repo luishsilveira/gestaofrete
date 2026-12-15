@@ -279,3 +279,6 @@ pre.obs-pre{color:var(--ink);white-space:pre-wrap;font:12px/1.4 ui-monospace,Con
 .cotar-acoes #btn_cotar{min-width:140px;font-size:15px}
 .card.vazio{text-align:center;padding:28px 18px;color:var(--ink)}
 .note:empty{display:none}
+.ok-txt{color:var(--ok);font-weight:600}
+table.cad th{text-align:left;white-space:nowrap;vertical-align:top;color:var(--azul)}
+table.cad td{vertical-align:top}
