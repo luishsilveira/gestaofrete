@@ -11,7 +11,7 @@ import { SCHEMA_ACESSO, prepararAcesso, carregarUsuario, exigir, permissaoDaRota
 import { analisarMarketplace, lerFixos, salvarFixos, sugestoesFixos } from './marketplace.js';
 import { SCHEMA_ONLINE, MIGRAR_ONLINE, cotarOnline, testarIntegracao, statusIntegracoes, ativarIntegracao, configuracao, salvarConfiguracao } from './online.js';
 import { SCHEMA_PROPOSTA, configEnvio, salvarConfigEnvio, listarCadastro, salvarCadastro, buscarContatosBling, previaEnvio, enviarProposta } from './propostaBling.js';
-import { rastrear } from './cadeia.js';
+import { rastrear, listaCadeia } from './cadeia.js';
 import { SCHEMA_DOCS, buscarPedido, buscarProposta, buscarNota, completarProdutos, gravarPedidos, gravarPropostas, gravarNotas, sincronizarTudo } from './sync.js';
 
 const SCHEMA = `
@@ -605,6 +605,10 @@ export default {
       if (url.pathname === '/api/bling/status') return await blingStatus(env, ctx);
       if (url.pathname === '/api/bling/conectar') return await blingConectar(env, ctx);
       if (url.pathname === '/api/bling/callback') return await blingCallback(url, env, ctx, usuario);
+      if (url.pathname === '/api/bling/cadeia/lista') {
+        const f = Object.fromEntries(url.searchParams);
+        return json(await comBanco(env, ctx, (db) => listaCadeia(db, f)));
+      }
       if (url.pathname === '/api/bling/cadeia') {
         if (!blingConfigurado(env)) return json({ erro: 'Integração com o Bling não configurada.' }, 400);
         const q = (k) => (url.searchParams.get(k) || '').trim();

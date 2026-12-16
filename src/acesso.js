@@ -110,7 +110,7 @@ const REGRAS = [
   [/^\/api\/bling\/proposta\//, 'acao.bling_proposta'],
   [/^\/api\/transportadoras\/cadastro$/, { GET: 'menu.tab', POST: ['menu.tab', 'acao.configuracoes'] }],
   [/^\/api\/transportadoras\/contatos-bling$/, 'acao.configuracoes'],
-  [/^\/api\/bling\/cadeia$/, 'menu.cadeia'],
+  [/^\/api\/bling\/cadeia(\/lista)?$/, 'menu.cadeia'],
   [/^\/api\/bling\/pedido$/, 'menu.calc'],
   [/^\/api\/bling\//, 'menu.bling'],
   [/^\/api\/online\/cotar$/, 'menu.calc'],

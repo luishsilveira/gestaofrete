@@ -425,7 +425,7 @@ function irPara(p,carregar=true){
   if(('#'+p)!==location.hash) history.replaceState(null,'','#'+p);
   if(!carregar) return;
   if(sec==='ped') mudarRecurso(p.slice(6)); else if(p==='hist') carregarHistorico(); else if(p==='div') analiseDivergencias();
-  else if(p==='transp') carregarCadastroTransp(); else if(p==='integ'){ carregarIntegracoes(); carregarCredenciais(); } else if(p==='mkt') carregarMkt(); else if(p==='cadeia') $('c_prop').focus(); else if(p==='acesso') carregarAcesso(); else if(p==='cfg') carregarConfig();
+  else if(p==='transp') carregarCadastroTransp(); else if(p==='integ'){ carregarIntegracoes(); carregarCredenciais(); } else if(p==='mkt') carregarMkt(); else if(p==='cadeia') listarCadeia(); else if(p==='acesso') carregarAcesso(); else if(p==='cfg') carregarConfig();
   window.scrollTo(0,0);
 }
 document.querySelectorAll('#menu a').forEach(a=>a.onclick=e=>{ e.preventDefault(); irPara(a.dataset.p); });
@@ -434,6 +434,43 @@ $('abrir_menu').onclick=()=>document.body.classList.add('menu-aberto'); $('veu')
 const fmtCnpj=c=>String(c||'').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');
 
 // ---------- Proposta → Pedido → Nota ----------
+// lista de negócios (proposta → pedido → nota)
+let CADEIA=[];
+const LIDS=['pde','pate','vde','vate','nde','nate','etapa','div','busca'];
+async function listarCadeia(){
+  const q=new URLSearchParams(); LIDS.forEach(k=>{ const v=$('l_'+k).value.trim(); if(v) q.set(k,v); });
+  $('l_out').innerHTML='<div class="small">Carregando…</div>';
+  let r; try{ r=await api('/api/bling/cadeia/lista?'+q); }catch(e){ $('l_out').innerHTML=`<div class="aviso">${esc(e.message)}</div>`; return; }
+  CADEIA=r.linhas||[]; desenharCadeia(r.limite);
+}
+const doc2=(x,serie)=>x?`<b>${esc(x.numero)}${serie&&x.serie?'/'+esc(x.serie):''}</b><div class="small">${dataBR(x.data)}</div>`:'<span class="small">—</span>';
+function desenharCadeia(limite){
+  const L=CADEIA, f=v=>v==null?'—':brl(v);
+  const resumo=`<p class="small"><b>${L.length}</b> negócio(s) · ${L.filter(l=>l.pedido).length} com pedido · ${L.filter(l=>l.nota).length} com nota · ${L.filter(l=>l.freteDif>0.005).length} com frete diferente · ${L.filter(l=>l.obsDiferem).length} com observação diferente${limite?' · <span class="aviso">mostrando os 1.000 mais recentes; refine os filtros</span>':''}</p>`;
+  if(!L.length){ $('l_out').innerHTML=resumo+'<div class="small">Nenhum negócio nesses filtros.</div>'; return; }
+  $('l_out').innerHTML=resumo+`<div class="tbl-wrap"><table id="l_tab"><tr><th>Cliente</th><th title="Data da proposta">Proposta</th><th title="Data do pedido">Pedido</th><th title="Data de emissão">Nota fiscal</th><th class="n">Frete proposta</th><th class="n">Frete pedido</th><th class="n">Frete NF</th><th class="n">Diferença</th><th>Observações</th><th>Ligação</th></tr>
+  ${L.map((l,i)=>`<tr class="lin" data-i="${i}"><td>${esc(l.cliente||'')}</td><td>${doc2(l.proposta)}</td><td>${l.pedido?doc2(l.pedido):'<span class="aviso small">sem pedido</span>'}</td><td>${l.nota?doc2(l.nota,true):(l.pedido?'<span class="aviso small">sem nota</span>':'<span class="small">—</span>')}</td>
+   <td class="n">${f(l.proposta.frete)}</td><td class="n">${f(l.pedido&&l.pedido.frete)}</td><td class="n">${f(l.nota&&l.nota.frete)}</td>
+   <td class="n">${l.freteDif>0.005?`<span class="aviso">${brl(l.freteDif)}</span>`:(l.pedido?'<span class="ok-txt">igual</span>':'—')}</td>
+   <td>${l.obsDiferem?'<span class="aviso">diferem</span>':(l.pedido?'<span class="ok-txt">iguais</span>':'—')}</td>
+   <td>${l.ligacao==='confirmada'?'<span class="ok-txt">confirmada</span>':l.ligacao==='provável'?'<span class="small">provável</span>':'—'}</td></tr>`).join('')}</table></div>`;
+  $('l_tab').querySelectorAll('tr.lin').forEach(tr=>tr.onclick=()=>{
+    const nx=tr.nextElementSibling; if(nx&&nx.classList.contains('comp')){ nx.remove(); return; }
+    const l=CADEIA[+tr.dataset.i], ob=o=>{ const k=Object.keys(o||{}); return k.length?k.map(c=>`<div class="small"><b>${esc(c)}</b>: ${esc(o[c])}</div>`).join(''):'<span class="small">sem observações</span>'; };
+    tr.insertAdjacentHTML('afterend',`<tr class="comp"><td colspan="10"><div class="tbl-wrap"><table class="mini"><tr><th>Proposta ${esc(l.proposta.numero)}</th><th>Pedido ${esc(l.pedido?l.pedido.numero:'—')}</th><th>Nota ${esc(l.nota?l.nota.numero:'—')}</th></tr>
+      <tr><td>Situação: ${esc(l.proposta.situacao||'—')}</td><td>Situação: ${esc(l.pedido&&l.pedido.situacao||'—')}</td><td>Situação: ${esc(l.nota?(SIT_NF[l.nota.situacao]||l.nota.situacao||'—'):'—')}</td></tr>
+      <tr><td>${ob(l.proposta.obs)}</td><td>${l.pedido?ob(l.pedido.obs):''}</td><td>${l.nota?ob(l.nota.obs):''}</td></tr></table></div>
+      <button class="btn btn2 btn-mini" data-rastro>Ver os campos do Bling (rastrear)</button></td></tr>`);
+    tr.nextElementSibling.querySelector('[data-rastro]').onclick=()=>{ $('c_prop').value=l.proposta.numero; $('c_ped').value=l.pedido?l.pedido.numero:''; $('c_nf').value=l.nota?l.nota.numero:''; document.querySelector('#cadeia details').open=true; rastrearCadeia(); $('c_out').scrollIntoView({behavior:'smooth'}); };
+  });
+}
+const COLS_CAD=[['Cliente',30],['Proposta',10],['Data da proposta',14,'data'],['Pedido',10],['Data do pedido',14,'data'],['Nota fiscal',10],['Série',6],['Data da NF (emissão)',14,'data'],['Frete proposta',14,'brl'],['Frete pedido',14,'brl'],['Frete NF',14,'brl'],['Diferença de frete',14,'brl'],['Observações',12],['Ligação proposta↔pedido',16]];
+const linhasCad=()=>CADEIA.map(l=>[l.cliente||'',l.proposta.numero,l.proposta.data,l.pedido?l.pedido.numero:'',l.pedido?l.pedido.data:'',l.nota?l.nota.numero:'',l.nota?l.nota.serie||'':'',l.nota?l.nota.data:'',l.proposta.frete,l.pedido?l.pedido.frete:null,l.nota?l.nota.frete:null,l.freteDif,l.pedido?(l.obsDiferem?'diferem':'iguais'):'',l.ligacao||'']);
+$('l_go').onclick=listarCadeia; $('l_limpar').onclick=()=>{ LIDS.forEach(k=>$('l_'+k).value=''); listarCadeia(); };
+$('l_busca').addEventListener('keydown',e=>{ if(e.key==='Enter') listarCadeia(); });
+$('l_csv').onclick=()=>baixarCSV('negocios-proposta-pedido-nota.csv',COLS_CAD,linhasCad());
+$('l_xlsx').onclick=()=>baixarXLSX('negocios-proposta-pedido-nota.xlsx',[{nome:'Negócios',cols:COLS_CAD.map(c=>[c[0],typeof c[1]==='number'?c[1]:12,c[2]]),linhas:linhasCad()}]);
+
 const SIT_NF={1:'Pendente',2:'Cancelada',3:'Aguardando recibo',4:'Rejeitada',5:'Autorizada',6:'Emitida DANFE',7:'Registrada',8:'Aguardando protocolo',9:'Denegada',10:'Consulta situação',11:'Bloqueada'};
 async function rastrearCadeia(){
   const q=new URLSearchParams({proposta:$('c_prop').value.trim(),pedido:$('c_ped').value.trim(),nota:$('c_nf').value.trim()});

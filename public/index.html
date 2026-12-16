@@ -185,7 +185,23 @@
 
 <section id="cadeia" class="hide">
 <div class="card">
-<h2>Proposta → Pedido → Nota fiscal</h2>
+<h2>Negócios: proposta → pedido → nota fiscal</h2>
+<p class="small">Cada linha é uma proposta (cotação) com o pedido e a nota fiscal gerados a partir dela. Pedido ↔ nota é o vínculo do Bling. Proposta ↔ pedido o Bling não informa: a ligação é <b>confirmada</b> quando o pedido cita o número da proposta nas observações e <b>provável</b> quando é o mesmo cliente (CPF/CNPJ), com o mesmo valor de produtos, até 30 dias depois. Clique numa linha para ver o detalhe.</p>
+<div class="mkt-filtros">
+<div><label>Data da proposta: de</label><input type="date" id="l_pde"></div><div><label>até</label><input type="date" id="l_pate"></div>
+<div><label>Data do pedido: de</label><input type="date" id="l_vde"></div><div><label>até</label><input type="date" id="l_vate"></div>
+<div><label>Data da NF (emissão): de</label><input type="date" id="l_nde"></div><div><label>até</label><input type="date" id="l_nate"></div>
+</div>
+<div class="mkt-filtros">
+<div><label>Etapa</label><select id="l_etapa"><option value="">Todas</option><option value="sem_pedido">Proposta sem pedido</option><option value="sem_nota">Pedido sem nota</option><option value="completo">Completos (com nota)</option></select></div>
+<div><label>Divergência</label><select id="l_div"><option value="">Qualquer</option><option value="frete">Frete diferente entre as etapas</option><option value="obs">Observações diferentes</option></select></div>
+<div><label>Buscar</label><input id="l_busca" placeholder="nº ou cliente"></div>
+<div><button class="btn" id="l_go">Filtrar</button> <button class="btn btn2" id="l_limpar">Limpar</button></div>
+<div style="margin-left:auto"><button class="btn btn2" id="l_xlsx">Exportar Excel</button> <button class="btn btn2" id="l_csv">Exportar CSV</button></div>
+</div>
+<div id="l_out"></div>
+</div>
+<details class="card"><summary><b>Rastrear um negócio pelos números</b></summary>
 <p class="small">Informe os números de um mesmo negócio (basta um deles, ou os três) para ver as etapas lado a lado, comparar frete e observações e ver por quais campos o Bling liga os documentos.</p>
 <div class="mkt-filtros">
 <div><label>Proposta (cotação)</label><input id="c_prop" inputmode="numeric" placeholder="ex.: 159691"></div>
@@ -193,7 +209,7 @@
 <div><label>Nota fiscal</label><input id="c_nf" inputmode="numeric" placeholder="ex.: 9543"></div>
 <div><button class="btn" id="c_go">Rastrear</button></div>
 </div>
-</div>
+</details>
 <div id="c_out"></div>
 </section>
 <section id="mkt" class="hide">
