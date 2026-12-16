@@ -90,7 +90,7 @@ t('itens recebem o id do item no Bling', r.j.proposta.itens[0].bling_item_id ===
 
 // ---------- alteração aqui → PUT
 const p1 = r.j.proposta;
-r = await api('/api/propostas-app', 'POST', { ...p1, frete: 95 });
+r = await api('/api/propostas-app', 'POST', { ...p1, frete_original: 95 });
 t('alterar aqui marca pendente', r.j.estado === 'alterada_aqui');
 r = await api(`/api/propostas-app/${id}/enviar`, 'POST', {});
 const put = chamadas.filter((x) => x.m === 'PUT').pop();
@@ -115,7 +115,7 @@ const id2 = r.j.id;
 t('abre proposta do Bling aqui', r.status === 200 && r.j.criada_aqui === false && r.j.cliente === 'Cliente Antigo' && r.j.itens[0].quantidade === 5);
 r = await api('/api/propostas-app/abrir', 'POST', { numero: '159470' });
 t('abrir de novo devolve a mesma', r.j.id === id2);
-await api('/api/propostas-app', 'POST', { ...r.j, frete: 10 });
+await api('/api/propostas-app', 'POST', { ...r.j, frete_original: 10 });
 r = await api(`/api/propostas-app/${id2}/enviar`, 'POST', {});
 t('modo teste bloqueia alterar proposta não criada aqui', r.status === 409);
 await api('/api/bling/envio-config', 'POST', { modo: 'ligado', numero_teste: '159504' });
@@ -130,6 +130,65 @@ const r3 = await api(`/api/propostas-app/${r.j.id}`, 'DELETE');
 t('exclui rascunho', r3.status === 200);
 const envios = psql(`SELECT count(*) FROM bling_envios WHERE observacao LIKE '%Gestão de Frete'`).trim();
 t('envios registrados', +envios >= 3);
+
+// ---------- acréscimo: padrão e por cliente
+r = await api('/api/acrescimo', 'POST', { pct_padrao: '10' });
+t('salva % padrão', r.status === 200 && r.j.pct_padrao === 10);
+r = await api('/api/acrescimo', 'POST', { pct_padrao: '-1' });
+t('recusa % negativo', r.status === 400);
+r = await api('/api/propostas-app', 'POST', { ...loc, frete_original: 200 });
+const id4 = r.j.id;
+t('padrão: cobrado = original + 10%', +r.j.frete_original === 200 && +r.j.frete === 220 && +r.j.acrescimo_pct === 10 && r.j.acrescimo_origem === 'padrao');
+r = await api('/api/acrescimo/cliente', 'POST', { contato_id: 9, cliente: 'MAICON BEDIN', pct: '0' });
+t('cliente com 0% na relação', r.status === 200 && r.j.clientes.length === 1 && r.j.clientes[0].pct === 0);
+r = await api('/api/acrescimo/cliente?contato_id=9');
+t('% do cliente', r.j.pct === 0 && r.j.origem === 'cliente');
+r = await api('/api/propostas-app', 'POST', { ...(await api(`/api/propostas-app/${id4}`)).j });
+t('cliente 0%: cobrado igual ao original', +r.j.frete === 200 && +r.j.frete_original === 200 && r.j.acrescimo_origem === 'cliente');
+await api('/api/acrescimo/cliente', 'POST', { contato_id: 9, pct: '5,5' });
+r = await api('/api/propostas-app', 'POST', { ...r.j });
+t('cliente 5,5%', +r.j.frete === 211 && +r.j.acrescimo_pct === 5.5);
+await api('/api/acrescimo/cliente?contato_id=9', 'DELETE');
+r = await api('/api/propostas-app', 'POST', { ...r.j });
+t('fora da relação volta ao padrão', +r.j.frete === 220 && r.j.acrescimo_origem === 'padrao');
+
+// ---------- cotação dentro da proposta, escolha e negociação
+psql(`INSERT INTO transportadoras_cadastro (nome, bling_contato_id) VALUES ('Braspress', 9988) ON CONFLICT (nome) DO UPDATE SET bling_contato_id = 9988;`);
+const corpoCot = { cep: '01310-100', cidade: 'São Paulo', uf: 'SP', peso_real: 4.7, valor_nf: 230, volumes: 1,
+  resultados: [{ transportadora: 'Braspress', total: 150, prazo: '5', fonte_valor: 'online', cotacao_online: '777' }, { transportadora: 'TJB', total: 170, prazo: '7' }],
+  sem_cotacao: [{ transportadora: 'Bento', motivo: 'não atende' }] };
+r = await api(`/api/propostas-app/${id4}/cotacao`, 'POST', corpoCot);
+const cot1 = r.j.id;
+t('cotação gravada na proposta', r.status === 201 && cot1 > 0);
+r = await api(`/api/propostas-app/${id4}/cotacoes`);
+t('histórico de cotações', r.j.cotacoes.length === 1 && r.j.cotacoes[0].melhor_transportadora === 'Braspress');
+let pr = (await api(`/api/propostas-app/${id4}`)).j;
+r = await api('/api/propostas-app', 'POST', { ...pr, cotacao_id: cot1, transportadora: 'Braspress', frete_original: 150, transportador_id: null, prazo: null, cotacao_online: null });
+t('escolhe a transportadora da cotação', +r.j.frete_original === 150 && +r.j.frete === 165 && +r.j.frete_cotado === 150 && r.j.prazo === '5' && r.j.cotacao_online === '777' && +r.j.transportador_id === 9988 && r.j.n_cotacoes === 1);
+t('cotação marca a escolhida', psql(`SELECT transportadora_escolhida||'/'||valor_escolhido FROM cotacoes WHERE id=${cot1}`).trim() === 'Braspress/150.00');
+r = await api('/api/propostas-app', 'POST', { ...r.j, frete_original: 130 });
+t('valor negociado: cobrado sobre o negociado', +r.j.frete_original === 130 && +r.j.frete === 143 && +r.j.frete_cotado === 150);
+t('negociação vira valor manual (Divergências)', psql(`SELECT valor_calculado||'/'||valor_manual||'/'||motivo FROM cotacao_valores_manuais WHERE cotacao_id=${cot1}`).trim() === '150.00/130.00/Desconto ou negociação');
+await api('/api/propostas-app', 'POST', { ...r.j });
+t('salvar de novo não duplica o valor manual', +psql(`SELECT count(*) FROM cotacao_valores_manuais WHERE cotacao_id=${cot1}`).trim() === 1);
+r = await api(`/api/propostas-app/${id4}/cotacoes`);
+t('histórico mostra a escolha e o negociado', r.j.cotacoes[0].transportadora_escolhida === 'Braspress' && r.j.cotacoes[0].manuais.length === 1);
+r = await api(`/api/propostas-app/${id}/cotacao`, 'POST', { resultados: [] });
+t('cotação vazia recusada', r.status === 400);
+r = await api(`/api/propostas-app/${id}`); const outra = r.j;
+r = await api('/api/propostas-app', 'POST', { ...outra, cotacao_id: cot1, transportadora: 'Braspress' });
+t('não usa cotação de outra proposta', r.status === 400);
+
+// envio leva o custo original no bloco e a linha compacta
+r = await api(`/api/propostas-app/${id4}/enviar`, 'POST', {});
+const post2 = chamadas.filter((x) => x.m === 'POST').pop();
+t('envio: frete cobrado e bloco com o custo', r.status === 200 && post2.b.transporte.frete === 143 && post2.b.observacaoInterna.includes('Transportadora: Braspress') && post2.b.observacaoInterna.includes('R$ 130,00'));
+t('envio: linha compacta nas observações', post2.b.observacoes.split('\n').includes('777/13000.5') && r.j.proposta.observacoes.includes('777/13000.5'));
+t('envio registra custo e %', psql(`SELECT valor_custo||'/'||acrescimo_pct||'/'||valor_enviado FROM bling_envios ORDER BY id DESC LIMIT 1`).trim() === '130.00/10.000/143.00');
+r = await api('/api/propostas-app', 'POST', { ...r.j.proposta, frete_original: 125 });
+r = await api(`/api/propostas-app/${id4}/enviar`, 'POST', {});
+const put2 = chamadas.filter((x) => x.m === 'PUT').pop();
+t('reenvio troca a linha compacta', put2.b.observacoes.split('\n').filter((l) => l.startsWith('777/')).join() === '777/12500.5' && (put2.b.observacaoInterna.match(/Frete cotado/g) || []).length === 1);
 
 console.log(`\n${ok} ok, ${fail} falha(s)`);
 process.exit(fail ? 1 : 0);

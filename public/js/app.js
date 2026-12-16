@@ -28,7 +28,7 @@ const K=s=>norm(String(s)).replace(/[^A-Z0-9]+/g,' ').trim();
 const IDX={};
 [['tb',D.tbmap],['tjb',D.tjmap],['sm',D.smmap],['rte',D.rtemap]].forEach(([k,l])=>{ const m=new Map(); l.forEach(x=>{ const key=K(x[0])+'|'+x[1]; if(!m.has(key)) m.set(key,x); }); IDX[k]=m; });
 const TXCID=new Map(Object.entries(D.txcid).map(([k,v])=>{ const [c,u]=k.split('|'); return [K(c)+'|'+u,v]; }));
-let tonMode='exc'; let override={}; let ULT=null; let API_OK=false; let BLING_PED=null; let BLING_SYNC=null; const VERSAO='2.0';
+let tonMode='exc'; let override={}; let ULT=null; let OBS_CALC=null; let API_OK=false; let BLING_PED=null; let BLING_SYNC=null; const VERSAO='2.0';
 $('subt').textContent=`Origem Nova Santa Rita/RS · carga fracionada · ${TABELAS.length} tabelas carregadas`;
 
 // índice de cidades (união das listas)
@@ -244,6 +244,7 @@ function calc(){
   ULT={uf,peso,nf,pt,m3,icms:op.icms,res,nao};
   if(onReq) agendarOnline(onReq,onChave);
   desenharProgresso(onReq?onChave:null,nBase);
+  if(OBS_CALC) try{ OBS_CALC(); }catch(e){ console.error(e); } // cotação feita dentro da proposta
   $('salvar').classList.toggle('hide',!res.length||!API_OK||!pode('acao.salvar_cotacao'));
   { const sel=$('s_transp'), ant=sel.value;
     sel.innerHTML=res.map((x,k)=>`<option value="${k}" data-n="${x.t.transportadora}">${x.t.transportadora} – ${brl(x.total)}${k?'':' (menor preço)'}</option>`).join('');
@@ -405,12 +406,16 @@ async function iniciarOnline(){
 }
 
 // ---------- Propostas feitas aqui (gravadas no Bling) ----------
-let PA=null, PA_LISTA=[];
+// A cotação do frete roda dentro da proposta: usa o mesmo motor da calculadora (os campos da calculadora são
+// preenchidos por trás e o resultado é mostrado aqui). Cada cotação concluída fica no histórico da proposta.
+let PA=null, PA_LISTA=[], PA_COT=null, PA_INFO={}, PA_MANUAL={peso:false,nf:false};
 const nBR=v=>{ let s=String(v??'').trim(); if(!s) return 0; if(s.includes(',')) s=s.replace(/\./g,'').replace(',','.'); return +s||0; };
 const n4=v=>(+v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:4});
+const n3=v=>(+v||0).toLocaleString('pt-BR',{maximumFractionDigits:3});
 const r2p=v=>Math.round(((+v||0)+Number.EPSILON)*100)/100;
 const paSit=p=>`<span class="pa-sit ${p.estado}">${esc(p.texto)}</span>`;
 const jsonPost=b=>({method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b||{})});
+const pctTxt=v=>String(+v||0).replace('.',',')+'%';
 async function listarPropostas(){
   const q=new URLSearchParams(); ['busca','estado','de','ate'].forEach(k=>{ const v=$('pa_'+k).value.trim(); if(v) q.set(k,v); });
   $('pa_out').innerHTML='<div class="small">Carregando…</div>';
@@ -418,34 +423,46 @@ async function listarPropostas(){
   PA_LISTA=r.propostas||[];
   if(!PA_LISTA.length){ $('pa_out').innerHTML='<div class="small">Nenhuma proposta. Clique em <b>+ Nova proposta</b>.</div>'; return; }
   const alt=PA_LISTA.filter(p=>p.estado==='alterada_bling').length;
-  $('pa_out').innerHTML=(alt?`<p class="aviso">${alt} proposta(s) alterada(s) no Bling depois do último envio.</p>`:'')+`<div class="tbl-wrap"><table id="pa_tab"><tr><th>Nº aqui</th><th>Nº no Bling</th><th>Data</th><th>Cliente</th><th class="n">Total (sem impostos)</th><th class="n">Total no Bling</th><th>Situação</th><th>Atualizada</th></tr>
+  $('pa_out').innerHTML=(alt?`<p class="aviso">${alt} proposta(s) alterada(s) no Bling depois do último envio.</p>`:'')+`<div class="tbl-wrap"><table id="pa_tab"><tr><th>Nº aqui</th><th>Nº no Bling</th><th>Data</th><th>Cliente</th><th>Transportadora</th><th class="n">Frete original</th><th class="n">Frete cobrado</th><th class="n">Total (sem impostos)</th><th class="n">Total no Bling</th><th>Situação</th><th>Atualizada</th></tr>
   ${PA_LISTA.map((p,i)=>`<tr class="lin" data-i="${i}"><td>${p.id}</td><td>${p.bling_numero?'<b>'+esc(p.bling_numero)+'</b>':'—'}</td><td>${dataBR(p.data)}</td><td>${esc(p.cliente||'—')}</td>
+   <td>${esc(p.transportadora||'—')}</td><td class="n">${p.frete_original!=null?brl(+p.frete_original):'—'}${p.frete_cotado!=null&&Math.abs(p.frete_original-p.frete_cotado)>0.005?'<div class="small">negociado</div>':''}</td><td class="n">${brl(+p.frete||0)}</td>
    <td class="n">${brl(p.total)}</td><td class="n">${p.bling_total!=null?brl(+p.bling_total):'—'}</td><td>${paSit(p)}${p.campos&&p.campos.length?`<div class="small">${esc(p.campos.join(', '))}</div>`:''}</td>
    <td class="small">${dataBR(p.atualizado_em)} · ${esc(p.atualizado_por||'')}</td></tr>`).join('')}</table></div>`;
   $('pa_tab').querySelectorAll('tr.lin').forEach(tr=>tr.onclick=()=>abrirProposta(PA_LISTA[+tr.dataset.i].id));
 }
-function mostrarEditor(sim){ $('pa_lista').classList.toggle('hide',sim); $('pa_ed').classList.toggle('hide',!sim); $('pa_previa').innerHTML=''; $('pa_status').textContent=''; window.scrollTo(0,0); }
-function novaProposta(){
-  PA={id:null,data:new Date(Date.now()-3*3600e3).toISOString().slice(0,10),itens:[],desconto:0,frete:0,observacoes:'',observacao_interna:'',estado:'rascunho',texto:'Rascunho (só aqui)'};
+function mostrarEditor(sim){ $('pa_lista').classList.toggle('hide',sim); $('pa_ed').classList.toggle('hide',!sim); $('pa_previa').innerHTML=''; $('pa_status').textContent=''; if(!sim) PA_COT=null; window.scrollTo(0,0); }
+async function pctPara(contatoId){ try{ const r=await api('/api/acrescimo/cliente?contato_id='+(contatoId||'')); return r; }catch(e){ return {pct:0,origem:'padrao'}; } }
+async function novaProposta(){
+  PA={id:null,data:new Date(Date.now()-3*3600e3).toISOString().slice(0,10),itens:[],desconto:0,frete:0,frete_original:0,observacoes:'',observacao_interna:'',estado:'rascunho',texto:'Rascunho (só aqui)'};
+  const ac=await pctPara(null); PA.acrescimo_pct=ac.pct; PA.acrescimo_origem=ac.origem;
+  PA_MANUAL={peso:false,nf:false}; PA_COT=null;
   preencherEditor(); mostrarEditor(true); $('pa_cli').focus();
 }
 async function abrirProposta(id){
   try{ PA=await api('/api/propostas-app/'+id); }catch(e){ alert(e.message); return; }
-  preencherEditor(); mostrarEditor(true);
+  PA_MANUAL={peso:PA.peso!=null,nf:PA.valor_nf!=null}; PA_COT=null;
+  preencherEditor(); mostrarEditor(true); carregarHistoricoPA();
 }
 function preencherEditor(){
   const p=PA;
   $('pa_tit').textContent=p.id?`Proposta nº ${p.id}${p.bling_numero?' · Bling nº '+p.bling_numero:''}`:'Nova proposta';
   $('pa_sit').innerHTML=paSit(p);
   $('pa_alerta').innerHTML=p.estado==='alterada_bling'?`<div class="aviso" style="margin:8px 0">Esta proposta foi alterada no Bling depois do último envio (${esc((p.campos||[]).join(', '))}). Use <b>Trazer a versão do Bling</b> para ficar com ela, ou envie a daqui para sobrescrever.</div>`:'';
-  $('pa_cli').value=''; $('pa_cli_sel').innerHTML=p.contato_id?`<b>${esc(p.cliente||'')}</b> ${p.documento?'· '+esc(p.documento):''} · código ${p.contato_id}`:'<span class="aviso">nenhum cliente escolhido</span>';
+  $('pa_cli').value=''; mostrarCliente();
   $('pa_data').value=p.data?String(p.data).slice(0,10):''; $('pa_aos').value=p.aos_cuidados_de||'';
-  $('pa_cot').value=p.cotacao_id||''; $('pa_transp').value=p.transportadora||''; $('pa_transp_id').value=p.transportador_id||'';
-  $('pa_frete').value=n2(p.frete); $('pa_desc').value=n2(p.desconto);
+  $('pa_cep').value=p.cep?fmtCep(+p.cep):''; $('pa_peso').value=p.peso!=null?n3(p.peso):''; $('pa_nf').value=p.valor_nf!=null?n2(p.valor_nf):''; $('pa_vol').value=p.volumes||'';
+  $('pa_transp').value=p.transportadora||''; $('pa_transp_id').value=p.transportador_id||''; $('pa_prazo').value=p.prazo||'';
+  $('pa_forig').value=n2(p.frete_original!=null?p.frete_original:p.frete); $('pa_desc').value=n2(p.desconto);
   $('pa_obs').value=p.observacoes||''; $('pa_obsi').value=p.observacao_interna||'';
   $('pa_trazer').classList.toggle('hide',!p.bling_id); $('pa_excluir').classList.toggle('hide',!p.id||!!p.bling_id);
   $('pa_enviar').textContent=p.bling_id?'Salvar e atualizar no Bling':'Salvar e criar no Bling';
+  $('pa_hist').classList.toggle('hide',!p.id); $('pa_hist_n').textContent=p.n_cotacoes?`(${p.n_cotacoes})`:'';
+  if(!PA_COT) $('pa_cot_res').innerHTML='';
   desenharItens();
+}
+function mostrarCliente(){
+  const p=PA;
+  $('pa_cli_sel').innerHTML=p.contato_id?`<b>${esc(p.cliente||'')}</b> ${p.documento?'· '+esc(p.documento):''} · código ${p.contato_id}${p.cidade?` · entrega em ${esc(p.cidade)}/${esc(p.uf||'')}`:''}`:'<span class="aviso">nenhum cliente escolhido</span>';
 }
 function desenharItens(){
   const tb=$('pa_itens');
@@ -453,29 +470,129 @@ function desenharItens(){
     <td class="num"><input class="num" data-c="quantidade" inputmode="decimal" value="${n4(i.quantidade)}"></td><td class="num"><input class="num" data-c="valor" inputmode="decimal" value="${n4(i.valor)}"></td>
     <td class="num"><input class="num" data-c="desconto" inputmode="decimal" value="${n2(i.desconto)}"></td><td class="num" data-tot>${brl(r2p(i.quantidade*i.valor)-(+i.desconto||0))}</td>
     <td><button class="btn btn2" data-rm title="Remover">✕</button></td></tr>`).join(''):'<tr><td colspan="8" class="small">Nenhum item. Busque um produto abaixo.</td></tr>';
-  tb.querySelectorAll('input').forEach(inp=>inp.onchange=()=>{ const k=+inp.closest('tr').dataset.k, c=inp.dataset.c; PA.itens[k][c]=c==='descricao'?inp.value:nBR(inp.value); desenharItens(); });
-  tb.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ PA.itens.splice(+b.closest('tr').dataset.k,1); desenharItens(); });
-  totaisPA();
+  tb.querySelectorAll('input').forEach(inp=>inp.onchange=()=>{ const k=+inp.closest('tr').dataset.k, c=inp.dataset.c; PA.itens[k][c]=c==='descricao'?inp.value:nBR(inp.value); setTimeout(desenharItens,0); });
+  tb.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ PA.itens.splice(+b.closest('tr').dataset.k,1); setTimeout(desenharItens,0); });
+  totaisPA(); estimarCarga();
+}
+// peso e valor da NF pelos itens (peso dos produtos/kits do Bling; IPI pela alíquota usada antes no produto)
+async function estimarCarga(){
+  const ids=[...new Set(PA.itens.map(i=>i.produto_id).filter(Boolean))].filter(id=>!(id in PA_INFO));
+  if(ids.length){ try{ const r=await api('/api/propostas-app/produtos-info?ids='+ids.join(',')); r.produtos.forEach(p=>PA_INFO[p.id]=p); }catch(e){ ids.forEach(id=>PA_INFO[id]={id,peso:null,aliquota_ipi:null}); } }
+  let peso=0, ipi=0, semPeso=0, semIpi=0;
+  PA.itens.forEach(i=>{ const x=PA_INFO[i.produto_id]||{}; const tot=r2p(i.quantidade*i.valor)-(+i.desconto||0);
+    if(x.peso>0) peso+=x.peso*(+i.quantidade||0); else semPeso++;
+    if(x.aliquota_ipi!=null) ipi+=tot*x.aliquota_ipi/100; else semIpi++; });
+  const prod=r2p(PA.itens.reduce((s,i)=>s+r2p((+i.quantidade||0)*(+i.valor||0))-(+i.desconto||0),0));
+  const nf=r2p(prod-nBR($('pa_desc').value)+ipi);
+  PA._est={peso:Math.round(peso*1000)/1000,nf,ipi:r2p(ipi),semPeso,semIpi};
+  if(!PA_MANUAL.peso&&PA.itens.length) $('pa_peso').value=peso>0?n3(PA._est.peso):'';
+  if(!PA_MANUAL.nf&&PA.itens.length) $('pa_nf').value=nf>0?n2(nf):'';
+  $('pa_carga').innerHTML=PA.itens.length?`Pelos itens: peso <b>${n3(PA._est.peso)} kg</b>${semPeso?` <span class="aviso">(${semPeso} item(ns) sem peso no Bling)</span>`:''} · NF <b>${brl(nf)}</b>${PA._est.ipi?` (com IPI estimado de ${brl(PA._est.ipi)})`:''}${semIpi?` <span class="small">· ${semIpi} item(ns) sem IPI conhecido</span>`:''}${PA_MANUAL.peso||PA_MANUAL.nf?' · <a href="#" id="pa_recalc">usar os valores dos itens</a>':''}`:'';
+  const a=$('pa_recalc'); if(a) a.onclick=e=>{ e.preventDefault(); PA_MANUAL={peso:false,nf:false}; estimarCarga(); };
 }
 function totaisPA(){
   const prod=r2p(PA.itens.reduce((s,i)=>s+r2p((+i.quantidade||0)*(+i.valor||0))-(+i.desconto||0),0));
-  const d=nBR($('pa_desc').value), f=nBR($('pa_frete').value);
-  $('pa_tot').innerHTML=`<span>Produtos: <b>${brl(prod)}</b></span><span>Desconto: <b>${brl(d)}</b></span><span>Frete: <b>${brl(f)}</b></span><span>Total sem impostos: <b>${brl(r2p(prod-d+f))}</b></span>${PA.bling_total!=null?`<span>Total no Bling (com impostos): <b>${brl(+PA.bling_total)}</b></span>`:''}`;
+  const d=nBR($('pa_desc').value), orig=nBR($('pa_forig').value), pct=+PA.acrescimo_pct||0, cob=r2p(orig*(1+pct/100));
+  $('pa_pct').innerHTML=`${pctTxt(pct)} <span class="small">${PA.acrescimo_origem==='cliente'?'do cliente':'padrão'}</span>`;
+  $('pa_fcob').textContent=brl(cob);
+  const neg=PA.frete_cotado!=null&&PA.transportadora===$('pa_transp').value.trim()&&Math.abs(orig-PA.frete_cotado)>0.005;
+  $('pa_neg').innerHTML=neg?`<span class="aviso">Valor negociado: cotado ${brl(+PA.frete_cotado)}, original ${brl(orig)} (${orig<PA.frete_cotado?'economia de '+brl(PA.frete_cotado-orig):'acima do cotado'}). Ao salvar, fica registrado na cotação (Divergências → "Desconto ou negociação").</span>`:(PA.frete_cotado!=null?`<span class="small">Valor cotado: ${brl(+PA.frete_cotado)}${PA.cotacao_online?' · nº da cotação na transportadora '+esc(PA.cotacao_online):''}</span>`:'');
+  $('pa_tot').innerHTML=`<span>Produtos: <b>${brl(prod)}</b></span><span>Desconto: <b>${brl(d)}</b></span><span>Frete cobrado: <b>${brl(cob)}</b></span><span>Total sem impostos: <b>${brl(r2p(prod-d+cob))}</b></span>${PA.bling_total!=null?`<span>Total no Bling (com impostos): <b>${brl(+PA.bling_total)}</b></span>`:''}`;
 }
 function lerEditor(){
-  return {...PA, data:$('pa_data').value, aos_cuidados_de:$('pa_aos').value.trim(), cotacao_id:$('pa_cot').value.trim()||null, transportadora:$('pa_transp').value.trim(),
-    transportador_id:$('pa_transp_id').value.trim()||null, frete:nBR($('pa_frete').value), desconto:nBR($('pa_desc').value), observacoes:$('pa_obs').value, observacao_interna:$('pa_obsi').value};
+  return {...PA, data:$('pa_data').value, aos_cuidados_de:$('pa_aos').value.trim(), transportadora:$('pa_transp').value.trim(), prazo:$('pa_prazo').value.trim(),
+    transportador_id:$('pa_transp_id').value.trim()||null, frete_original:nBR($('pa_forig').value), desconto:nBR($('pa_desc').value),
+    cep:$('pa_cep').value.replace(/\D/g,''), peso:$('pa_peso').value.trim()?nBR($('pa_peso').value):null, valor_nf:$('pa_nf').value.trim()?nBR($('pa_nf').value):null, volumes:$('pa_vol').value.trim()||null,
+    observacoes:$('pa_obs').value, observacao_interna:$('pa_obsi').value};
 }
-async function salvarPA(){
+async function salvarPA(msg='Salvo aqui.'){
   $('pa_status').textContent='Salvando…';
-  try{ PA=await api('/api/propostas-app',jsonPost(lerEditor())); preencherEditor(); $('pa_status').innerHTML='<span class="ok-txt">Salvo aqui.</span>'; return true; }
+  try{ PA=await api('/api/propostas-app',jsonPost(lerEditor())); preencherEditor(); $('pa_status').innerHTML=`<span class="ok-txt">${esc(msg)}</span>`; return true; }
   catch(e){ $('pa_status').innerHTML=`<span class="aviso">${esc(e.message)}</span>`; return false; }
+}
+// ----- cotação dentro da proposta -----
+async function cotarNaProposta(){
+  const cep=$('pa_cep').value.replace(/\D/g,''), peso=nBR($('pa_peso').value), nf=nBR($('pa_nf').value), vol=+$('pa_vol').value||1;
+  const falta=cep.length!==8?'Informe o CEP de entrega (8 dígitos).':!(peso>0)?'Informe o peso.':!(nf>0)?'Informe o valor da NF.':null;
+  if(falta){ $('pa_cot_res').innerHTML=`<div class="aviso">${falta}</div>`; return; }
+  if(!PA.id&&!await salvarPA('Rascunho salvo.')) return; // o histórico de cotações fica ligado à proposta
+  $('pa_cot_res').innerHTML='<div class="small"><span class="gira-mini"></span> Consultando o CEP…</div>';
+  // preenche a calculadora (motor de cálculo) com os dados da proposta
+  $('peso').value=peso; $('nf').value=nf; $('qv').value=vol; $('m3').value=''; $('c').value='0.16'; $('l').value='0.40'; $('a').value='0.55';
+  $('doc_dest').value=String(PA.documento||'').replace(/\D/g,''); $('s_cliente').value=PA.cliente||''; $('s_pedido').value=''; BLING_PED=null;
+  const n=+cep; $('cep').value=fmtCep(n); $('cep').dispatchEvent(new Event('input'));
+  for(let k=0;k<100&&!(dest.cep===n&&dest.uf);k++) await new Promise(r=>setTimeout(r,100));
+  if(dest.cep!==n||!dest.uf){ $('pa_cot_res').innerHTML='<div class="aviso">Não foi possível identificar a cidade deste CEP. Confira o número.</div>'; return; }
+  OBS_CALC=aoCalcularProposta; COTADO=chaveEntrada(); ONL.atual=null;
+  PA_COT={chave:COTADO,idCot:null,salvando:false,propostaId:PA.id,cidade:dest.cidade,uf:dest.uf};
+  calc();
+}
+const resDeULT=()=>ULT.res.map(x=>({transportadora:x.t.transportadora,total:+x.total.toFixed(2),prazo:String(x.rv.prazo||x.r.prazo||''),
+  fonte:x.on?x.on.fonte:(x.api?'online':'tabela'),cotacao_online:x.on&&x.on.id?String(x.on.id):null}));
+function aoCalcularProposta(){
+  if(!PA_COT||COTADO!==PA_COT.chave||!PA||PA.id!==PA_COT.propostaId||$('pa_ed').classList.contains('hide')||!ULT) return;
+  const pend=onPendente();
+  const sem=[...ONL.integ.filter(ig=>!ig.tabela&&pend&&ONL.atual&&ONL.atual.pend.has(ig.id)).map(ig=>({transportadora:ig.transportadora,motivo:'consultando online…'})),
+    ...ULT.nao.map(n=>({transportadora:n.t.transportadora,motivo:n.naoAtendeOnline?'não atende este destino (informado pela transportadora)':(n.msg||'sem cotação')}))];
+  desenharCotacaoPA({res:resDeULT(),sem,idCot:PA_COT.idCot,pend,titulo:`Cotação para ${esc(PA_COT.cidade)}/${esc(PA_COT.uf)} · ${n3(ULT.peso)} kg · NF ${brl(ULT.nf)}`});
+  if(!pend&&!PA_COT.idCot&&!PA_COT.salvando&&ULT.res.length){
+    PA_COT.salvando=true; const alvo=PA_COT;
+    api(`/api/propostas-app/${PA.id}/cotacao`,jsonPost(corpoCotacaoAtual())).then(j=>{ alvo.idCot=j.id; if(PA_COT===alvo){ aoCalcularProposta(); carregarHistoricoPA(); } })
+      .catch(e=>{ alvo.salvando=false; $('pa_status').innerHTML=`<span class="aviso">Cotação não gravada no histórico: ${esc(e.message)}</span>`; });
+  }
+}
+function desenharCotacaoPA({res,sem,idCot,pend,titulo,antiga}){
+  const esc_=PA.transportadora;
+  $('pa_cot_res').innerHTML=`<div class="card" style="margin:8px 0"><b>${titulo}</b>${pend?' <span class="small"><span class="gira-mini"></span> consultando as transportadoras online…</span>':''}${antiga?' <span class="small">(cotação do histórico)</span>':''}
+   <table class="pa-cot"><tr><th>#</th><th>Transportadora</th><th>Prazo</th><th>Fonte</th><th class="n">Valor</th><th></th></tr>
+   ${res.map((x,k)=>`<tr class="${x.transportadora===esc_&&idCot&&+PA.cotacao_id===+idCot?'esc':''}"><td>${k+1}</td><td><b>${esc(x.transportadora)}</b>${k?'':' <span class="tag">menor preço</span>'}</td><td>${x.prazo?fp(x.prazo):'—'}</td>
+     <td><span class="badge ${x.fonte==='online'?'b-api':'b-lista'}">${x.fonte==='online'?'online':'tabela'}</span>${x.cotacao_online?` <span class="small">nº ${esc(x.cotacao_online)}</span>`:''}</td>
+     <td class="n"><b>${brl(x.total)}</b>${k?`<div class="small">+${brl(x.total-res[0].total)}</div>`:''}</td>
+     <td>${idCot?`<button class="btn btn-mini" data-usar="${k}">Usar esta</button>`:'<span class="small">aguarde…</span>'}</td></tr>`).join('')}
+   ${sem.map(s=>`<tr class="sem"><td></td><td>${esc(s.transportadora)}</td><td colspan="4" class="small">${esc(s.motivo)}</td></tr>`).join('')}</table>
+   <div class="small">Clique em <b>Usar esta</b> para levar a transportadora e o valor para a proposta. Se negociar um valor melhor, altere o <b>Valor original</b> depois.</div></div>`;
+  $('pa_cot_res').querySelectorAll('[data-usar]').forEach(b=>b.onclick=async()=>{
+    const x=res[+b.dataset.usar];
+    if(PA.transportadora!==x.transportadora) $('pa_transp_id').value='';
+    PA.cotacao_id=idCot; PA.cotacao_online=x.cotacao_online; $('pa_transp').value=x.transportadora; $('pa_prazo').value=x.prazo||''; $('pa_forig').value=n2(x.total);
+    await salvarPA(`${x.transportadora} escolhida: ${brl(x.total)}.`);
+    desenharCotacaoPA({res,sem,idCot,pend,titulo,antiga});
+  });
+}
+// corpo da cotação no formato do histórico de cotações (o mesmo do botão Salvar da calculadora)
+function corpoCotacaoAtual(){
+  return {cliente:$('s_cliente').value.trim(),pedido:$('s_pedido').value.trim(),observacao:$('s_obs').value.trim(),
+    cep:fmtCep(dest.cep),cidade:dest.cidade||'',uf:ULT.uf,peso_real:ULT.peso,peso_taxado:ULT.pt,valor_nf:ULT.nf,
+    volumes:+$('qv').value||null,m3:ULT.m3,com_icms:ULT.icms,regra_tonelada:tonMode,versao_app:VERSAO,
+    resultados:ULT.res.map(x=>({transportadora:x.t.transportadora,praca:x.r.regiao,fonte_praca:x.rv.txt,total:+x.total.toFixed(2),
+      prazo:String(x.rv.prazo||x.r.prazo||''),peso_taxado:x.pT,subtotal:+x.sub.toFixed(2),icms:+x.icms.toFixed(2),
+      itens:x.it.map(i=>({n:i.n,v:+i.v.toFixed(2),d:i.d})),
+      ...(x.on?{fonte_valor:x.on.fonte,valor_online:x.on.online,valor_tabela:x.on.tabela,praca_tabela:x.on.praca_tabela,cotacao_online:x.on.id,erro_online:x.on.erro}:{})})),
+    sem_cotacao:ULT.nao.map(n=>({transportadora:n.t.transportadora,motivo:n.msg}))};
+}
+let PA_HIST=[];
+async function carregarHistoricoPA(){
+  if(!PA||!PA.id){ $('pa_hist_out').innerHTML=''; return; }
+  let r; try{ r=await api(`/api/propostas-app/${PA.id}/cotacoes`); }catch(e){ $('pa_hist_out').innerHTML=`<div class="aviso">${esc(e.message)}</div>`; return; }
+  PA_HIST=r.cotacoes||[]; $('pa_hist_n').textContent=PA_HIST.length?`(${PA_HIST.length})`:''; $('pa_hist').classList.remove('hide');
+  $('pa_hist_out').innerHTML=PA_HIST.length?`<table class="pa-cot"><tr><th>Cotação</th><th>Data</th><th>Por</th><th>Destino</th><th class="n">Peso</th><th class="n">NF</th><th>Menor preço</th><th>Escolhida</th><th>Negociado</th><th></th></tr>
+    ${PA_HIST.map((c,k)=>`<tr${+c.id===+PA.cotacao_id?' class="esc"':''}><td>${c.id}</td><td>${horaBR(c.criado_em)}</td><td class="small">${esc(c.usuario)}</td><td>${esc(c.cidade||'')}/${esc(c.uf||'')}<div class="small">${esc(c.cep||'')}</div></td>
+     <td class="n">${n3(c.peso_real)} kg</td><td class="n">${brl(+c.valor_nf||0)}</td><td>${esc(c.melhor_transportadora||'')}<div class="small">${brl(+c.melhor_valor||0)}</div></td>
+     <td>${c.transportadora_escolhida?esc(c.transportadora_escolhida)+`<div class="small">${brl(+c.valor_escolhido||0)}</div>`:'—'}</td>
+     <td>${c.manuais.length?c.manuais.map(m=>`${esc(m.transportadora)}: <b>${brl(+m.valor_manual)}</b> <span class="small">(${esc(m.usuario)})</span>`).join('<br>'):'—'}</td>
+     <td><button class="btn btn-mini btn2" data-hver="${k}">Ver valores</button></td></tr>`).join('')}</table>`:'<div class="small">Nenhuma cotação ainda. Clique em <b>Cotar frete</b>.</div>';
+  $('pa_hist_out').querySelectorAll('[data-hver]').forEach(b=>b.onclick=()=>{ const c=PA_HIST[+b.dataset.hver]; PA_COT=null;
+    desenharCotacaoPA({res:(c.resultados||[]).map(x=>({transportadora:x.transportadora,total:+x.total,prazo:x.prazo,fonte:x.fonte_valor==='online'?'online':'tabela',cotacao_online:x.cotacao_online?String(x.cotacao_online):null})),
+      sem:(c.sem_cotacao||[]).map(s=>({transportadora:s.transportadora,motivo:s.motivo||'sem cotação'})),idCot:c.id,pend:false,antiga:true,
+      titulo:`Cotação nº ${c.id} de ${horaBR(c.criado_em)} · ${esc(c.cidade||'')}/${esc(c.uf||'')} · ${n3(c.peso_real)} kg · NF ${brl(+c.valor_nf||0)}`});
+    $('pa_cot_res').scrollIntoView({behavior:'smooth',block:'start'}); });
 }
 async function enviarPA(){
   if(!await salvarPA()) return;
   let pv; try{ pv=await api(`/api/propostas-app/${PA.id}/previa`); }catch(e){ $('pa_previa').innerHTML=`<div class="aviso">${esc(e.message)}</div>`; return; }
   const av=pv.avisos.map(a=>`<li>${esc(a)}</li>`).join('');
-  $('pa_previa').innerHTML=`<div class="card" style="margin-top:12px"><b>${pv.acao==='criar'?'Criar esta proposta no Bling':'Atualizar a proposta nº '+esc(PA.bling_numero||'')+' no Bling'}</b>
+  const fr=PA.transportadora?`<div class="small">Frete: ${esc(PA.transportadora)} · original ${brl(+PA.frete_original||0)} + ${pctTxt(PA.acrescimo_pct)} = <b>cobrado ${brl(+PA.frete||0)}</b>. A observação interna recebe o bloco "Frete cotado" (custo real) e as observações a linha cotação/valor.prazo.</div>`:'<div class="aviso small">Sem transportadora escolhida: a proposta vai sem frete cotado.</div>';
+  $('pa_previa').innerHTML=`<div class="card" style="margin-top:12px"><b>${pv.acao==='criar'?'Criar esta proposta no Bling':'Atualizar a proposta nº '+esc(PA.bling_numero||'')+' no Bling'}</b>${fr}
     ${av?`<ul class="small">${av}</ul>`:''}${pv.bloqueio?`<div class="aviso">${esc(pv.bloqueio)}</div>`:`<div style="margin-top:8px"><button class="btn" id="pa_conf">Confirmar envio</button> <button class="btn btn2" id="pa_canc">Cancelar</button></div>`}</div>`;
   if(pv.bloqueio) return;
   $('pa_canc').onclick=()=>$('pa_previa').innerHTML='';
@@ -490,7 +607,7 @@ async function enviarPA(){
 }
 // buscas com lista de resultados
 function caixaBusca(inp,res,buscar,desenhar,escolher){
-  let ult=null, t=null;
+  let ult=null;
   const rodar=async()=>{ const q=inp.value.trim(); if(q.length<2){ res.classList.add('hide'); return; }
     res.innerHTML='<div class="small">Buscando…</div>'; res.classList.remove('hide');
     let l; try{ l=await buscar(q); }catch(e){ res.innerHTML=`<div class="aviso">${esc(e.message)}</div>`; return; }
@@ -498,31 +615,64 @@ function caixaBusca(inp,res,buscar,desenhar,escolher){
     res.querySelectorAll('[data-k]').forEach(d=>d.onclick=()=>{ escolher(ult[+d.dataset.k]); res.classList.add('hide'); inp.value=''; }); };
   return rodar;
 }
-const buscaCli=caixaBusca($('pa_cli'),$('pa_cli_res'),async q=>(await api('/api/propostas-app/clientes?q='+encodeURIComponent(q))).clientes,
-  c=>`<b>${esc(c.nome)}</b> <span class="small">${esc(c.documento||'')} · cód. ${c.id}${c.situacao&&c.situacao!=='A'?' · inativo':''}</span>`,
-  c=>{ PA.contato_id=c.id; PA.cliente=c.nome; PA.documento=c.documento; $('pa_cli_sel').innerHTML=`<b>${esc(c.nome)}</b> ${c.documento?'· '+esc(c.documento):''} · código ${c.id}`; });
+const desenharContato=c=>`<b>${esc(c.nome)}</b> <span class="small">${esc(c.documento||'')} · cód. ${c.id}${c.situacao&&c.situacao!=='A'?' · inativo':''}</span>`;
+const buscaCli=caixaBusca($('pa_cli'),$('pa_cli_res'),async q=>(await api('/api/propostas-app/clientes?q='+encodeURIComponent(q))).clientes,desenharContato,
+  async c=>{ PA.contato_id=c.id; PA.cliente=c.nome; PA.documento=c.documento; mostrarCliente();
+    $('pa_cli_sel').insertAdjacentHTML('beforeend',' <span class="small">· buscando endereço…</span>');
+    try{ const d=await api('/api/propostas-app/cliente?id='+c.id);
+      PA.documento=d.documento||PA.documento; PA.cidade=d.cidade; PA.uf=d.uf; PA.acrescimo_pct=d.acrescimo_pct; PA.acrescimo_origem=d.acrescimo_origem;
+      if(d.cep) $('pa_cep').value=fmtCep(+d.cep);
+      mostrarCliente(); if(!d.cep) $('pa_cli_sel').insertAdjacentHTML('beforeend',' <span class="aviso">· cliente sem CEP no Bling: informe o CEP de entrega</span>');
+    }catch(e){ mostrarCliente(); const ac=await pctPara(c.id); PA.acrescimo_pct=ac.pct; PA.acrescimo_origem=ac.origem; }
+    totaisPA(); });
 $('pa_cli').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); buscaCli(); } };
 const buscaProd=caixaBusca($('pa_prod'),$('pa_prod_res'),async q=>(await api('/api/propostas-app/produtos?q='+encodeURIComponent(q))).produtos,
   p=>`<b>${esc(p.codigo||'')}</b> ${esc(p.nome||'')} <span class="small">${p.preco!=null?brl(+p.preco):''} ${esc(p.unidade||'')}</span>`,
   p=>{ PA.itens.push({produto_id:p.id,codigo:p.codigo,descricao:p.nome,unidade:p.unidade,quantidade:1,valor:+p.preco||0,desconto:0}); desenharItens(); });
 let paT=null; $('pa_prod').oninput=()=>{ clearTimeout(paT); paT=setTimeout(buscaProd,300); };
 $('pa_prod').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); clearTimeout(paT); buscaProd(); } };
-document.addEventListener('click',e=>{ if(!e.target.closest('.pa-res')&&e.target.id!=='pa_prod'&&e.target.id!=='pa_cli'){ $('pa_prod_res').classList.add('hide'); $('pa_cli_res').classList.add('hide'); } });
-$('pa_frete').oninput=totaisPA; $('pa_desc').oninput=totaisPA;
-$('pa_cot_go').onclick=async()=>{ const id=$('pa_cot').value.trim(); if(!id) return;
-  try{ const c=await api('/api/propostas-app/cotacao?id='+encodeURIComponent(id)); $('pa_transp').value=c.transportadora; $('pa_frete').value=n2(c.frete); $('pa_transp_id').value=c.transportador_id||'';
-    $('pa_status').innerHTML=`<span class="small">Cotação ${c.cotacao_id}: ${esc(c.transportadora)}, custo ${brl(c.custo)}${c.acrescimo_pct?` + ${n2(c.acrescimo_pct)}% = ${brl(c.frete)}`:''}${c.transportador_id?'':' · transportadora sem código no Bling (Cadastro de transportadoras)'}.</span>`; totaisPA(); }
-  catch(e){ $('pa_status').innerHTML=`<span class="aviso">${esc(e.message)}</span>`; } };
+document.addEventListener('click',e=>{ if(!e.target.closest('.pa-res')&&!['pa_prod','pa_cli','ac_cli'].includes(e.target.id)){ ['pa_prod_res','pa_cli_res','ac_cli_res'].forEach(i=>$(i).classList.add('hide')); } });
+$('pa_forig').oninput=totaisPA; $('pa_desc').oninput=()=>{ totaisPA(); estimarCarga(); };
+$('pa_peso').oninput=()=>{ PA_MANUAL.peso=true; estimarCarga(); }; $('pa_nf').oninput=()=>{ PA_MANUAL.nf=true; estimarCarga(); };
+$('pa_cotar').onclick=cotarNaProposta;
+['pa_cep','pa_peso','pa_nf','pa_vol'].forEach(id=>$(id).addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); cotarNaProposta(); } }));
+$('pa_hist').addEventListener('toggle',()=>{ if($('pa_hist').open) carregarHistoricoPA(); });
 $('pa_go').onclick=listarPropostas; $('pa_busca').onkeydown=e=>{ if(e.key==='Enter') listarPropostas(); };
 $('pa_nova').onclick=novaProposta;
 $('pa_voltar').onclick=()=>{ mostrarEditor(false); listarPropostas(); };
-$('pa_salvar').onclick=salvarPA; $('pa_enviar').onclick=enviarPA;
+$('pa_salvar').onclick=()=>salvarPA(); $('pa_enviar').onclick=enviarPA;
 $('pa_trazer').onclick=async()=>{ if(!confirm('Trazer a versão do Bling? O que foi alterado aqui e não enviado será perdido.')) return;
   try{ PA=await api(`/api/propostas-app/${PA.id}/trazer`,jsonPost()); preencherEditor(); $('pa_status').innerHTML='<span class="ok-txt">Atualizada com a versão do Bling.</span>'; }catch(e){ $('pa_status').innerHTML=`<span class="aviso">${esc(e.message)}</span>`; } };
 $('pa_excluir').onclick=async()=>{ if(!confirm('Excluir este rascunho?')) return;
   try{ await api('/api/propostas-app/'+PA.id,{method:'DELETE'}); mostrarEditor(false); listarPropostas(); }catch(e){ $('pa_status').innerHTML=`<span class="aviso">${esc(e.message)}</span>`; } };
 $('pa_abrir').onclick=async()=>{ const n=$('pa_abrir_n').value.trim(); if(!n) return;
-  try{ PA=await api('/api/propostas-app/abrir',jsonPost({numero:n})); preencherEditor(); mostrarEditor(true); }catch(e){ $('pa_out').insertAdjacentHTML('afterbegin',`<div class="aviso">${esc(e.message)}</div>`); } };
+  try{ PA=await api('/api/propostas-app/abrir',jsonPost({numero:n})); PA_MANUAL={peso:false,nf:false}; PA_COT=null; preencherEditor(); mostrarEditor(true); carregarHistoricoPA(); }catch(e){ $('pa_out').insertAdjacentHTML('afterbegin',`<div class="aviso">${esc(e.message)}</div>`); } };
+
+// ---------- Acréscimo no frete: % padrão e por cliente (Cadastro de transportadoras) ----------
+let AC_SEL=null;
+async function carregarAcrescimo(){
+  try{ const a=await api('/api/acrescimo'); desenharAcrescimo(a); }catch(e){ $('ac_status').innerHTML=`<span class="err">${esc(e.message)}</span>`; }
+}
+function desenharAcrescimo(a){
+  $('ac_padrao').value=String(a.pct_padrao).replace('.',',');
+  $('ac_info').innerHTML=a.padrao_gravado?`alterado por ${esc(a.atualizado_por||'')} em ${horaBR(a.atualizado_em)}`:'<span class="aviso">Padrão ainda não gravado: usando o acréscimo do cadastro antigo por transportadora. Confira e clique em Salvar padrão.</span>';
+  const ed=pode('acao.configuracoes');
+  $('ac_lista').innerHTML=a.clientes.length?`<table class="pa-cot"><tr><th>Cliente</th><th>CPF/CNPJ</th><th>Código</th><th class="n">Acréscimo</th><th>Alterado</th><th></th></tr>${a.clientes.map(c=>`<tr><td><b>${esc(c.cliente||'')}</b></td><td>${esc(c.documento||'')}</td><td>${c.contato_id}</td>
+    <td class="n"><b>${pctTxt(c.pct)}</b>${+c.pct===0?'<div class="small">cobrado = original</div>':''}</td><td class="small">${esc(c.atualizado_por||'')} · ${horaBR(c.atualizado_em)}</td>
+    <td>${ed?`<button class="btn btn-mini btn2" data-acrm="${c.contato_id}">Remover</button>`:''}</td></tr>`).join('')}</table>`:'<div class="small">Nenhum cliente com percentual diferenciado: todos usam o padrão.</div>';
+  $('ac_lista').querySelectorAll('[data-acrm]').forEach(b=>b.onclick=async()=>{ if(!confirm('Remover este cliente da relação? Ele passa a usar o percentual padrão.')) return;
+    try{ desenharAcrescimo(await api('/api/acrescimo/cliente?contato_id='+b.dataset.acrm,{method:'DELETE'})); }catch(e){ $('ac_status').innerHTML=`<span class="err">${esc(e.message)}</span>`; } });
+}
+const buscaAcCli=caixaBusca($('ac_cli'),$('ac_cli_res'),async q=>(await api('/api/transportadoras/contatos-bling?q='+encodeURIComponent(q))).contatos,desenharContato,
+  c=>{ AC_SEL=c; $('ac_cli_sel').innerHTML=desenharContato(c); $('ac_pct').focus(); });
+$('ac_cli').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); buscaAcCli(); } };
+$('ac_salvar_padrao').onclick=async()=>{ $('ac_status').textContent='Salvando…';
+  try{ desenharAcrescimo(await api('/api/acrescimo',jsonPost({pct_padrao:$('ac_padrao').value}))); $('ac_status').innerHTML='<span class="ok-txt">Padrão salvo.</span>'; }
+  catch(e){ $('ac_status').innerHTML=`<span class="err">${esc(e.message)}</span>`; } };
+$('ac_add').onclick=async()=>{ if(!AC_SEL){ $('ac_status').innerHTML='<span class="err">Busque e escolha o cliente.</span>'; return; }
+  try{ desenharAcrescimo(await api('/api/acrescimo/cliente',jsonPost({contato_id:AC_SEL.id,cliente:AC_SEL.nome,documento:AC_SEL.documento,pct:$('ac_pct').value})));
+    $('ac_status').innerHTML=`<span class="ok-txt">${esc(AC_SEL.nome)}: ${esc($('ac_pct').value)}% gravado.</span>`; AC_SEL=null; $('ac_cli_sel').innerHTML=''; $('ac_pct').value=''; }
+  catch(e){ $('ac_status').innerHTML=`<span class="err">${esc(e.message)}</span>`; } };
 
 // ---------- Navegação (menu lateral) ----------
 const TITULOS={calc:'Calcular frete','bling-pedidos':'Bling · Pedidos','bling-propostas':'Bling · Propostas','bling-notas':'Bling · Notas fiscais','bling-produtos':'Bling · Produtos',
@@ -1029,14 +1179,7 @@ $('s_btn').onclick=async()=>{
     for(let i=0;i<40&&onPendente();i++) await new Promise(r=>setTimeout(r,500));
     calc(); }
   $('s_status').textContent='Salvando…';
-  const corpo={cliente:$('s_cliente').value.trim(),pedido:$('s_pedido').value.trim(),observacao:$('s_obs').value.trim(),
-    cep:fmtCep(dest.cep),cidade:dest.cidade||'',uf:ULT.uf,peso_real:ULT.peso,peso_taxado:ULT.pt,valor_nf:ULT.nf,
-    volumes:+$('qv').value||null,m3:ULT.m3,com_icms:ULT.icms,regra_tonelada:tonMode,versao_app:VERSAO,
-    resultados:ULT.res.map(x=>({transportadora:x.t.transportadora,praca:x.r.regiao,fonte_praca:x.rv.txt,total:+x.total.toFixed(2),
-      prazo:String(x.rv.prazo||x.r.prazo||''),peso_taxado:x.pT,subtotal:+x.sub.toFixed(2),icms:+x.icms.toFixed(2),
-      itens:x.it.map(i=>({n:i.n,v:+i.v.toFixed(2),d:i.d})),
-      ...(x.on?{fonte_valor:x.on.fonte,valor_online:x.on.online,valor_tabela:x.on.tabela,praca_tabela:x.on.praca_tabela,cotacao_online:x.on.id,erro_online:x.on.erro}:{})})),
-    sem_cotacao:ULT.nao.map(n=>({transportadora:n.t.transportadora,motivo:n.msg}))};
+  const corpo=corpoCotacaoAtual();
   const esc_=ULT.res[+$('s_transp').value||0];
   corpo.transportadora_escolhida=esc_.t.transportadora; corpo.valor_escolhido=+esc_.total.toFixed(2);
   corpo.valores_manuais=MAN_PEND;
@@ -1180,17 +1323,17 @@ async function carregarCadastroTransp(){
     (s.integracoes||[]).forEach(i=>{ if(i.transportadora&&!TABELAS.some(t=>t.id===i.tabela)) nomes.add(i.transportadora); });
     c.cadastro.forEach(x=>nomes.add(x.nome));
     CAD_TR=[...nomes].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(n=>{ const x=c.cadastro.find(y=>y.nome===n)||{};
-      return {nome:n,acrescimo_pct:x.acrescimo_pct!=null?+x.acrescimo_pct:0,bling_contato_id:x.bling_contato_id||'',bling_contato_nome:x.bling_contato_nome||'',atualizado_por:x.atualizado_por,atualizado_em:x.atualizado_em}; });
+      return {nome:n,bling_contato_id:x.bling_contato_id||'',bling_contato_nome:x.bling_contato_nome||'',atualizado_por:x.atualizado_por,atualizado_em:x.atualizado_em}; });
     desenharCadastroTransp();
     $('tr_status').textContent='';
+    carregarAcrescimo();
     if(ev){ $('ev_modo').value=ev.modo; $('ev_teste').value=ev.numero_teste||''; $('ev_modelo').value=ev.modelo_numero||''; }
   }catch(e){ $('tr_status').innerHTML='<span class="err">'+esc(e.message)+'</span>'; }
 }
 function desenharCadastroTransp(){
   const ed=pode('acao.configuracoes'), dis=ed?'':'disabled';
-  $('tr_tab').innerHTML='<tr><th>Transportadora</th><th class="n">Acréscimo no frete da proposta (%)</th><th>Transportador no Bling (código)</th><th>Nome no Bling</th><th></th></tr>'+
+  $('tr_tab').innerHTML='<tr><th>Transportadora</th><th>Transportador no Bling (código)</th><th>Nome no Bling</th><th></th></tr>'+
     CAD_TR.map((x,i)=>`<tr><td><b>${esc(x.nome)}</b>${x.atualizado_por?`<br><span class="small">alterado por ${esc(x.atualizado_por)} em ${horaBR(x.atualizado_em)}</span>`:''}</td>
-      <td class="n"><input data-tr="${i}" data-k="acrescimo_pct" value="${String(x.acrescimo_pct).replace('.',',')}" inputmode="decimal" style="width:90px;text-align:right" ${dis}></td>
       <td><input data-tr="${i}" data-k="bling_contato_id" value="${esc(x.bling_contato_id)}" inputmode="numeric" style="width:140px" placeholder="—" ${dis}></td>
       <td class="small" id="tr_nome_${i}">${esc(x.bling_contato_nome||'')}</td>
       <td>${ed?`<button class="btn btn-mini btn2" data-trbusca="${i}">Buscar no Bling</button>`:''}</td></tr>`).join('');

@@ -13,6 +13,7 @@ import { SCHEMA_ONLINE, MIGRAR_ONLINE, cotarOnline, testarIntegracao, statusInte
 import { SCHEMA_PROPOSTA, configEnvio, salvarConfigEnvio, listarCadastro, salvarCadastro, buscarContatosBling, previaEnvio, enviarProposta } from './propostaBling.js';
 import { rastrear, listaCadeia } from './cadeia.js';
 import * as PA from './propostaApp.js';
+import * as AC from './acrescimo.js';
 import { SCHEMA_DOCS, buscarPedido, buscarProposta, buscarNota, completarProdutos, gravarPedidos, gravarPropostas, gravarNotas, sincronizarTudo } from './sync.js';
 
 const SCHEMA = `
@@ -125,6 +126,7 @@ async function comBanco(env, ctx, fn) {
       await client.query(SCHEMA_ACESSO);
       await client.query(SCHEMA_CREDENCIAIS);
       await client.query(SCHEMA_PROPOSTA);
+      await client.query(AC.SCHEMA_ACRESCIMO);
       await client.query(PA.SCHEMA_PROPOSTA_APP);
       await prepararAcesso(client);
       esquemaPronto = true;
@@ -148,10 +150,16 @@ async function salvarCotacao(request, env, ctx, usuario) {
   if (JSON.stringify(c).length > 200_000) {
     return json({ erro: 'Cotação grande demais.' }, 413);
   }
+  const linha = await comBanco(env, ctx, (db) => gravarCotacao(db, c, usuario));
+  return json({ ok: true, ...linha }, 201);
+}
+
+async function gravarCotacao(db, c, usuario) {
+  if (!Array.isArray(c.resultados) || c.resultados.length === 0) throw Object.assign(new Error('A cotação não tem resultados para salvar.'), { status: 400 });
+  if (JSON.stringify(c).length > 200_000) throw Object.assign(new Error('Cotação grande demais.'), { status: 413 });
   const melhor = c.resultados[0];
   const manuais = (Array.isArray(c.valores_manuais) ? c.valores_manuais : []).filter((m) => numero(m.valor_manual) > 0).slice(0, 20);
-  const linha = await comBanco(env, ctx, async (db) => {
-    const r = await db.query(
+  const r = await db.query(
       `INSERT INTO cotacoes (usuario, cliente, pedido, observacao, cep, cidade, uf,
          peso_real, peso_taxado, valor_nf, volumes, m3, com_icms, regra_tonelada,
          melhor_transportadora, melhor_valor, melhor_prazo, resultados, sem_cotacao, versao_app,
@@ -159,37 +167,15 @@ async function salvarCotacao(request, env, ctx, usuario) {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
        RETURNING id, criado_em`,
       [
-        usuario,
-        texto(c.cliente, 120),
-        texto(c.pedido, 40),
-        texto(c.observacao, 500),
-        texto(c.cep, 9),
-        texto(c.cidade, 80),
-        texto(c.uf, 2),
-        numero(c.peso_real),
-        numero(c.peso_taxado),
-        numero(c.valor_nf),
-        numero(c.volumes),
-        numero(c.m3),
-        !!c.com_icms,
-        texto(c.regra_tonelada, 10),
-        texto(melhor.transportadora, 80),
-        numero(melhor.total),
-        texto(melhor.prazo, 30),
-        JSON.stringify(c.resultados),
-        JSON.stringify(c.sem_cotacao || []),
-        texto(c.versao_app, 20),
-        numero(c.bling_pedido_id),
-        texto(c.transportadora_escolhida, 80),
-        numero(c.valor_escolhido),
-        numero(c.bling_proposta_id),
-        numero(c.bling_nota_id),
+        usuario, texto(c.cliente, 120), texto(c.pedido, 40), texto(c.observacao, 500), texto(c.cep, 9), texto(c.cidade, 80), texto(c.uf, 2),
+        numero(c.peso_real), numero(c.peso_taxado), numero(c.valor_nf), numero(c.volumes), numero(c.m3), !!c.com_icms, texto(c.regra_tonelada, 10),
+        texto(melhor.transportadora, 80), numero(melhor.total), texto(melhor.prazo, 30), JSON.stringify(c.resultados), JSON.stringify(c.sem_cotacao || []),
+        texto(c.versao_app, 20), numero(c.bling_pedido_id), texto(c.transportadora_escolhida, 80), numero(c.valor_escolhido),
+        numero(c.bling_proposta_id), numero(c.bling_nota_id),
       ],
-    );
-    for (const m of manuais) await inserirManual(db, r.rows[0].id, m, c.resultados, usuario);
-    return r;
-  });
-  return json({ ok: true, ...linha.rows[0], valores_manuais: manuais.length }, 201);
+  );
+  for (const m of manuais) await inserirManual(db, r.rows[0].id, m, c.resultados, usuario);
+  return { ...r.rows[0], valores_manuais: manuais.length };
 }
 
 async function inserirManual(db, cotacaoId, m, resultados, usuario) {
@@ -688,6 +674,16 @@ export default {
         const d = await corpoJson();
         return json(await comBanco(env, ctx, (db) => enviarProposta(env, db, +d.cotacao_id, usuario)));
       }
+      // acréscimo no frete: % padrão e % por cliente (src/acrescimo.js)
+      if (url.pathname === '/api/acrescimo') {
+        if (request.method === 'POST') { const d = await corpoJson(); return json(await comBanco(env, ctx, (db) => AC.salvarPadrao(db, d.pct_padrao, usuario))); }
+        return json(await comBanco(env, ctx, (db) => AC.lerAcrescimo(db)));
+      }
+      if (url.pathname === '/api/acrescimo/cliente') {
+        if (request.method === 'POST') { const d = await corpoJson(); return json(await comBanco(env, ctx, (db) => AC.salvarCliente(db, d, usuario))); }
+        if (request.method === 'DELETE') return json(await comBanco(env, ctx, (db) => AC.removerCliente(db, url.searchParams.get('contato_id'))));
+        return json(await comBanco(env, ctx, (db) => AC.pctDoCliente(db, url.searchParams.get('contato_id'))));
+      }
       // propostas montadas aqui e gravadas no Bling (src/propostaApp.js)
       if (url.pathname.startsWith('/api/propostas-app')) {
         const q = url.searchParams;
@@ -697,7 +693,18 @@ export default {
         if (url.pathname === '/api/propostas-app' && request.method === 'POST') { const d = await corpoJson(); return json(await comBanco(env, ctx, (db) => PA.salvar(db, d, usuario))); }
         if (url.pathname === '/api/propostas-app/produtos') return json({ produtos: await comBanco(env, ctx, (db) => PA.buscarProdutos(db, q.get('q'))) });
         if (url.pathname === '/api/propostas-app/clientes') return json({ clientes: await comBanco(env, ctx, (db) => PA.buscarClientes(env, db, q.get('q'))) });
-        if (url.pathname === '/api/propostas-app/cotacao') return json(await comBanco(env, ctx, (db) => PA.freteDaCotacao(db, +q.get('id'))));
+        if (url.pathname === '/api/propostas-app/cliente') return json(await comBanco(env, ctx, (db) => PA.dadosCliente(env, db, q.get('id'))));
+        if (url.pathname === '/api/propostas-app/produtos-info') return json({ produtos: await comBanco(env, ctx, (db) => PA.infoProdutos(db, q.get('ids'))) });
+        if (m && m[2] === 'cotacoes') return json({ cotacoes: await comBanco(env, ctx, (db) => PA.cotacoesDaProposta(db, +m[1])) });
+        if (m && m[2] === 'cotacao' && request.method === 'POST') {
+          const d = await corpoJson();
+          return json(await comBanco(env, ctx, async (db) => {
+            const p = await PA.obter(db, +m[1]);
+            const r = await gravarCotacao(db, { ...d, cliente: p.cliente, pedido: p.bling_numero ? 'proposta ' + p.bling_numero : 'proposta ' + p.id + ' (aqui)', valores_manuais: [] }, usuario);
+            await db.query('UPDATE cotacoes SET proposta_app_id = $2, bling_proposta_id = $3 WHERE id = $1', [r.id, p.id, p.bling_id || null]);
+            return r;
+          }), 201);
+        }
         if (url.pathname === '/api/propostas-app/abrir' && request.method === 'POST') { const d = await corpoJson(); return json(await comBanco(env, ctx, (db) => PA.abrirDoBling(env, db, d.numero, usuario))); }
         if (m && !m[2] && request.method === 'GET') return json(await comBanco(env, ctx, (db) => PA.obter(db, +m[1])));
         if (m && !m[2] && request.method === 'DELETE') return json(await comBanco(env, ctx, (db) => PA.excluirRascunho(db, +m[1])));

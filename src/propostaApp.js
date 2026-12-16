@@ -10,7 +10,9 @@
 // Modo do envio (o mesmo da cotação → proposta): desligado bloqueia; teste grava com a marca [TESTE] na
 // observação interna e só altera propostas criadas aqui (ou a proposta de teste); ligado grava normalmente.
 import { tokenValido } from './bling.js';
-import { configEnvio, lerPropostaBling, blingEscrever, buscarContatosBling } from './propostaBling.js';
+import { blingGet } from './bling.js';
+import { configEnvio, lerPropostaBling, blingEscrever, buscarContatosBling, blocoObservacao, linhaCompacta, juntarObservacao, juntarCompacto } from './propostaBling.js';
+import { pctDoCliente, aplicarAcrescimo } from './acrescimo.js';
 
 export const SCHEMA_PROPOSTA_APP = `
 CREATE TABLE IF NOT EXISTS propostas_app (
@@ -42,6 +44,21 @@ CREATE TABLE IF NOT EXISTS propostas_app (
   pendente           BOOLEAN NOT NULL DEFAULT true
 );
 CREATE INDEX IF NOT EXISTS propostas_app_atual_idx ON propostas_app (atualizado_em DESC);
+-- cotação feita dentro da proposta (15/12/2026): destino e carga, frete original x cobrado
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS cep TEXT;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS cidade TEXT;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS uf TEXT;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS peso NUMERIC(12,3);
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS valor_nf NUMERIC(14,2);
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS volumes INTEGER;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS frete_original NUMERIC(14,2);
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS frete_cotado NUMERIC(14,2);
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS acrescimo_pct NUMERIC(7,3);
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS acrescimo_origem TEXT;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS prazo TEXT;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS cotacao_online TEXT;
+ALTER TABLE cotacoes ADD COLUMN IF NOT EXISTS proposta_app_id BIGINT;
+CREATE INDEX IF NOT EXISTS cotacoes_proposta_app_idx ON cotacoes (proposta_app_id, criado_em DESC);
 `;
 
 const r2 = (v) => Math.round(((+v || 0) + Number.EPSILON) * 100) / 100;
@@ -181,7 +198,7 @@ function estado(r) {
   if (r.pendente) return { estado: 'alterada_aqui', texto: 'Alterada aqui (falta enviar)' };
   return { estado: 'sincronizada', texto: 'Igual ao Bling' };
 }
-const BASE = `SELECT a.*, pb.id AS pb_id, pb.dados AS pb_dados, pb.atualizado_em AS pb_atualizado, pb.situacao AS bling_situacao
+const BASE = `SELECT a.*, (SELECT count(*)::int FROM cotacoes c WHERE c.proposta_app_id = a.id) AS n_cotacoes, pb.id AS pb_id, pb.dados AS pb_dados, pb.atualizado_em AS pb_atualizado, pb.situacao AS bling_situacao
               FROM propostas_app a LEFT JOIN propostas_bling pb ON pb.id = a.bling_id`;
 function linha(r) {
   const { pb_dados, pb_id, pb_atualizado, ...x } = r;
@@ -212,26 +229,70 @@ function limparItens(itens) {
     quantidade: r4(i.quantidade), valor: r4(i.valor), desconto: r2(i.desconto),
   })).filter((i) => i.produto_id || i.codigo || i.descricao);
 }
+const numOuNull = (v) => (v === '' || v == null || !Number.isFinite(+v) ? null : +v);
 export async function salvar(db, b, usuario) {
+  const id0 = idOuNull(b.id);
+  const ant = id0 ? (await db.query('SELECT * FROM propostas_app WHERE id = $1', [id0])).rows[0] : null;
+  if (id0 && !ant) throw erro('Proposta não encontrada.', 404);
   const d = {
     data: /^\d{4}-\d{2}-\d{2}$/.test(String(b.data || '')) ? b.data : hojeSP(),
     contato_id: idOuNull(b.contato_id), cliente: txt(b.cliente, 200) || null, documento: txt(b.documento, 30) || null,
-    itens: limparItens(b.itens), desconto: r2(b.desconto), frete: r2(b.frete),
+    itens: limparItens(b.itens), desconto: r2(b.desconto),
     transportadora: txt(b.transportadora, 120) || null, transportador_id: idOuNull(b.transportador_id), cotacao_id: idOuNull(b.cotacao_id),
     observacoes: txt(b.observacoes), observacao_interna: txt(b.observacao_interna), aos_cuidados_de: txt(b.aos_cuidados_de, 200) || null,
+    cep: String(b.cep || '').replace(/\D/g, '').slice(0, 8) || null, cidade: txt(b.cidade, 120) || null, uf: txt(b.uf, 2).toUpperCase() || null,
+    peso: numOuNull(b.peso), valor_nf: numOuNull(b.valor_nf), volumes: idOuNull(b.volumes),
+    prazo: txt(b.prazo, 40) || null, cotacao_online: txt(b.cotacao_online, 60) || null,
   };
+  // frete: original (da transportadora, ou negociado) e cobrado = original + acréscimo do cliente (ou o padrão)
+  const original = r2(numOuNull(b.frete_original) ?? numOuNull(b.frete) ?? 0);
   if (d.itens.some((i) => !(i.quantidade > 0))) throw erro('Há item com quantidade zerada.');
-  if (d.desconto < 0 || d.frete < 0) throw erro('Desconto e frete não podem ser negativos.');
+  if (d.desconto < 0 || original < 0) throw erro('Desconto e frete não podem ser negativos.');
+  const ac = await pctDoCliente(db, d.contato_id);
+  d.frete_original = original;
+  d.acrescimo_pct = ac.pct;
+  d.acrescimo_origem = ac.origem;
+  // sem mudança no original nem no %, mantém o cobrado gravado (evita diferença de centavo em proposta trazida do Bling)
+  d.frete = ant && ant.frete_original != null && r2(ant.frete_original) === original && +ant.acrescimo_pct === ac.pct ? r2(ant.frete) : aplicarAcrescimo(original, ac.pct);
+  // cotação escolhida: só cotações desta proposta (ou ainda sem proposta)
+  d.frete_cotado = null;
+  let cot = null;
+  if (d.cotacao_id) {
+    cot = (await db.query('SELECT id, resultados, proposta_app_id FROM cotacoes WHERE id = $1', [d.cotacao_id])).rows[0];
+    if (!cot || (cot.proposta_app_id && id0 && +cot.proposta_app_id !== id0)) throw erro('Cotação não encontrada para esta proposta.');
+    const res = (Array.isArray(cot.resultados) ? cot.resultados : []).find((x) => x.transportadora === d.transportadora);
+    if (res) {
+      d.frete_cotado = r2(res.total);
+      if (!d.prazo && res.prazo) d.prazo = String(res.prazo).slice(0, 40);
+      if (!d.cotacao_online && res.cotacao_online) d.cotacao_online = String(res.cotacao_online).slice(0, 60);
+    }
+  }
+  // transportador do Bling pelo cadastro de transportadoras, quando a transportadora mudou ou não foi informado
+  if (d.transportadora && (!d.transportador_id || (ant && ant.transportadora !== d.transportadora && +ant.transportador_id === d.transportador_id))) {
+    const cad = (await db.query('SELECT bling_contato_id FROM transportadoras_cadastro WHERE nome = $1', [d.transportadora])).rows[0];
+    d.transportador_id = cad && cad.bling_contato_id ? +cad.bling_contato_id : (ant && ant.transportadora === d.transportadora ? d.transportador_id : null);
+  }
   const cols = Object.keys(d);
   const vals = cols.map((k) => (k === 'itens' ? JSON.stringify(d[k]) : d[k]));
-  let id = idOuNull(b.id);
+  let id = id0;
   if (id) {
     const set = cols.map((k, n) => `${k} = $${n + 2}`).join(', ');
-    const r = await db.query(`UPDATE propostas_app SET ${set}, atualizado_em = now(), atualizado_por = $${cols.length + 2}, pendente = true WHERE id = $1 RETURNING id`, [id, ...vals, usuario]);
-    if (!r.rows.length) throw erro('Proposta não encontrada.', 404);
+    await db.query(`UPDATE propostas_app SET ${set}, atualizado_em = now(), atualizado_por = $${cols.length + 2}, pendente = true WHERE id = $1`, [id, ...vals, usuario]);
   } else {
     const r = await db.query(`INSERT INTO propostas_app (${cols.join(', ')}, criado_por, atualizado_por) VALUES (${cols.map((_, n) => '$' + (n + 1)).join(', ')}, $${cols.length + 1}, $${cols.length + 1}) RETURNING id`, [...vals, usuario]);
     id = r.rows[0].id;
+  }
+  if (cot) {
+    await db.query('UPDATE cotacoes SET proposta_app_id = $2, transportadora_escolhida = $3, valor_escolhido = $4 WHERE id = $1',
+      [cot.id, id, d.transportadora, d.frete_cotado ?? original]);
+    // valor negociado (ex.: por telefone) fica como valor manual da cotação: entra em Divergências
+    if (d.transportadora && d.frete_cotado != null && Math.abs(original - d.frete_cotado) > 0.005) {
+      const ja = await db.query('SELECT 1 FROM cotacao_valores_manuais WHERE cotacao_id = $1 AND transportadora = $2 AND valor_manual = $3', [cot.id, d.transportadora, original]);
+      if (!ja.rows.length) await db.query(
+        `INSERT INTO cotacao_valores_manuais (cotacao_id, transportadora, valor_calculado, valor_manual, prazo_manual, referencia, motivo, observacao, usuario)
+         VALUES ($1,$2,$3,$4,$5,$6,'Desconto ou negociação',$7,$8)`,
+        [cot.id, d.transportadora, d.frete_cotado, original, d.prazo, 'negociado', `Valor negociado na proposta nº ${id} (Propostas feitas aqui)`, usuario]);
+    }
   }
   return obter(db, id);
 }
@@ -252,16 +313,47 @@ export async function buscarProdutos(db, termo) {
 }
 export const buscarClientes = (env, db, termo, fetchImpl = fetch) => buscarContatosBling(env, db, termo, fetchImpl);
 
-// Frete de uma cotação salva: transportadora escolhida (ou a melhor), valor com o acréscimo do cadastro e o transportador do Bling.
-export async function freteDaCotacao(db, cotacaoId) {
-  const c = (await db.query('SELECT * FROM cotacoes WHERE id = $1', [cotacaoId])).rows[0];
-  if (!c) throw erro('Cotação não encontrada.', 404);
-  const transportadora = c.transportadora_escolhida || c.melhor_transportadora;
-  const custo = +(c.valor_escolhido ?? c.melhor_valor);
-  if (!transportadora || !(custo > 0)) throw erro('A cotação não tem transportadora e valor escolhidos.');
-  const cad = (await db.query('SELECT * FROM transportadoras_cadastro WHERE nome = $1', [transportadora])).rows[0] || null;
-  const pct = cad ? +cad.acrescimo_pct || 0 : 0;
-  return { cotacao_id: +c.id, transportadora, custo: r2(custo), acrescimo_pct: pct, frete: r2(custo * (1 + pct / 100)), transportador_id: cad && cad.bling_contato_id ? +cad.bling_contato_id : null };
+// Cliente escolhido: endereço (destino da cotação) e o acréscimo que vale para ele.
+export async function dadosCliente(env, db, contatoId, fetchImpl = fetch) {
+  const id = idOuNull(contatoId);
+  if (!id) throw erro('Informe o cliente.');
+  const token = await tokenValido(env, db, fetchImpl);
+  const j = await blingGet(token, `/contatos/${id}`, fetchImpl);
+  const c = (j && j.data) || {};
+  const e = c.endereco || {};
+  const digs = (v) => String(v || '').replace(/\D/g, '');
+  const end = [[e.entrega, 'endereço de entrega'], [e.geral, 'endereço do cadastro'], [e, 'endereço do cadastro']]
+    .find(([x]) => x && digs(x.cep).length === 8) || [null, ''];
+  const ac = await pctDoCliente(db, id);
+  return {
+    id, nome: c.nome || c.fantasia || '', documento: c.numeroDocumento || null,
+    cep: end[0] ? digs(end[0].cep) : null, cidade: end[0] ? end[0].municipio || end[0].cidade || '' : '', uf: end[0] ? end[0].uf || '' : '', origem_cep: end[1],
+    acrescimo_pct: ac.pct, acrescimo_origem: ac.origem,
+  };
+}
+
+// Peso unitário (com kits) e alíquota de IPI usada antes, para estimar peso e valor da NF da cotação.
+export async function infoProdutos(db, ids) {
+  const lista = [...new Set(String(ids || '').split(',').map((x) => +x).filter((x) => x > 0))].slice(0, 200);
+  if (!lista.length) return [];
+  const pesos = (await db.query('SELECT id, peso_unitario FROM produtos_peso WHERE id = ANY($1::bigint[])', [lista]).catch(() => ({ rows: [] }))).rows;
+  const ipi = await extrasProdutos(db, lista.map((x) => ({ produto_id: x })));
+  return lista.map((id) => {
+    const p = pesos.find((x) => +x.id === id);
+    const a = ipi[id] && ipi[id].aliquotaIPI != null ? +ipi[id].aliquotaIPI : null;
+    return { id, peso: p && p.peso_unitario != null ? +p.peso_unitario : null, aliquota_ipi: Number.isFinite(a) ? a : null };
+  });
+}
+
+// Histórico das cotações feitas para a proposta (mais recente primeiro).
+export async function cotacoesDaProposta(db, id) {
+  const r = await db.query(`SELECT c.id, c.criado_em, c.usuario, c.cep, c.cidade, c.uf, c.peso_real, c.peso_taxado, c.valor_nf, c.volumes,
+       c.melhor_transportadora, c.melhor_valor, c.melhor_prazo, c.transportadora_escolhida, c.valor_escolhido, c.resultados, c.sem_cotacao,
+       COALESCE((SELECT json_agg(json_build_object('transportadora', m.transportadora, 'valor_manual', m.valor_manual, 'valor_calculado', m.valor_calculado,
+                 'motivo', m.motivo, 'usuario', m.usuario, 'criado_em', m.criado_em) ORDER BY m.criado_em)
+                 FROM cotacao_valores_manuais m WHERE m.cotacao_id = c.id), '[]') AS manuais
+     FROM cotacoes c WHERE c.proposta_app_id = $1 ORDER BY c.criado_em DESC LIMIT 50`, [id]);
+  return r.rows;
 }
 
 // Alíquota de IPI usada antes para cada produto (última proposta importada que tenha o produto).
@@ -302,17 +394,26 @@ export async function previa(env, db, id, fetchImpl = fetch) {
 export async function enviar(env, db, id, usuario, fetchImpl = fetch) {
   const pv = await previa(env, db, id, fetchImpl);
   if (pv.bloqueio) throw erro(pv.bloqueio, 409);
-  const p = pv.proposta;
-  if (!p.contato_id) throw erro('Escolha o cliente (contato do Bling) antes de enviar.');
-  if (!p.itens.length) throw erro('Inclua ao menos um item antes de enviar.');
+  const p0 = pv.proposta;
+  if (!p0.contato_id) throw erro('Escolha o cliente (contato do Bling) antes de enviar.');
+  if (!p0.itens.length) throw erro('Inclua ao menos um item antes de enviar.');
   const token = await tokenValido(env, db, fetchImpl);
-  const extras = await extrasProdutos(db, p.itens);
-  let corpo, blingId = p.bling_id;
+  const extras = await extrasProdutos(db, p0.itens);
+  let corpo, blingId = p0.bling_id;
+  // mesmo padrão do envio da cotação: bloco "Frete cotado" na observação interna (custo real) e a linha
+  // compacta cotação/valor.prazo nas observações (a enviada antes é trocada)
+  let p = p0, compacto = null, bloco = null;
+  if (p0.transportadora && +p0.frete_original > 0) {
+    const dd = { transportadora: p0.transportadora, valor: +p0.frete_original, prazo: p0.prazo, cotacaoOnline: p0.cotacao_online };
+    bloco = blocoObservacao(dd); compacto = linhaCompacta(dd);
+    const antes = blingId ? (await db.query('SELECT DISTINCT obs_cliente FROM bling_envios WHERE proposta_id = $1 AND obs_cliente IS NOT NULL', [blingId])).rows.map((x) => x.obs_cliente) : [];
+    p = { ...p0, observacao_interna: juntarObservacao(p0.observacao_interna, bloco), observacoes: juntarCompacto(p0.observacoes, compacto, antes) };
+  }
   const reg = (ok, msg, conf, numero) => db.query(
-    `INSERT INTO bling_envios (usuario, proposta_id, proposta_numero, transportadora, valor_enviado, transportador_id, observacao, ok, erro, conferencia)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [usuario, blingId, numero ?? p.bling_numero, p.transportadora, p.frete, p.transportador_id,
-      `${pv.acao === 'criar' ? 'Criação' : 'Alteração'} da proposta nº ${p.id} do Gestão de Frete`, ok, msg, conf ? JSON.stringify(conf) : null]).catch(() => null);
+    `INSERT INTO bling_envios (usuario, proposta_id, proposta_numero, transportadora, valor_custo, acrescimo_pct, valor_enviado, transportador_id, observacao, obs_cliente, ok, erro, conferencia)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [usuario, blingId, numero ?? p.bling_numero, p.transportadora, p.frete_original, p.acrescimo_pct, p.frete, p.transportador_id,
+      `${pv.acao === 'criar' ? 'Criação' : 'Alteração'} da proposta nº ${p.id} do Gestão de Frete`, compacto, ok, msg, conf ? JSON.stringify(conf) : null]).catch(() => null);
   try {
     if (blingId) {
       const atual = await lerPropostaBling(token, blingId, fetchImpl);
@@ -339,8 +440,8 @@ export async function enviar(env, db, id, usuario, fetchImpl = fetch) {
   const ok = campos.length === 0;
   const loc = deBling(gravada);
   await db.query(`UPDATE propostas_app SET bling_numero = $2, bling_total = $3, enviado_em = now(), enviado_por = $4, enviado_hash = $5, pendente = false,
-                    itens = $6, observacao_interna = $7 WHERE id = $1`,
-  [p.id, loc.bling_numero, loc.bling_total, usuario, obtido, JSON.stringify(loc.itens), loc.observacao_interna]);
+                    itens = $6, observacao_interna = $7, observacoes = $8 WHERE id = $1`,
+  [p.id, loc.bling_numero, loc.bling_total, usuario, obtido, JSON.stringify(loc.itens), loc.observacao_interna, loc.observacoes]);
   await reg(ok, ok ? null : `O Bling aceitou, mas ficou diferente em: ${campos.join(', ')}.`, conferencia, loc.bling_numero);
   return { ok, acao: pv.acao, conferencia, proposta: await obter(db, p.id) };
 }
@@ -352,11 +453,12 @@ export async function trazerDoBling(env, db, id, usuario, fetchImpl = fetch) {
   const token = await tokenValido(env, db, fetchImpl);
   const b = await lerPropostaBling(token, p.bling_id, fetchImpl);
   const d = deBling(b);
-  await db.query(`UPDATE propostas_app SET data = $2, contato_id = $3, cliente = $4, documento = $5, itens = $6, desconto = $7, frete = $8,
+  const ac = await pctDoCliente(db, d.contato_id);
+  await db.query(`UPDATE propostas_app SET frete_original = $17, acrescimo_pct = $18, acrescimo_origem = $19, data = $2, contato_id = $3, cliente = $4, documento = $5, itens = $6, desconto = $7, frete = $8,
                     transportador_id = $9, observacoes = $10, observacao_interna = $11, aos_cuidados_de = $12, bling_numero = $13, bling_total = $14,
                     enviado_hash = $15, enviado_em = now(), pendente = false, atualizado_em = now(), atualizado_por = $16 WHERE id = $1`,
   [id, d.data, d.contato_id, d.cliente, d.documento, JSON.stringify(d.itens), d.desconto, d.frete, d.transportador_id, d.observacoes,
-    d.observacao_interna, d.aos_cuidados_de, d.bling_numero, d.bling_total, impressao(b), usuario]);
+    d.observacao_interna, d.aos_cuidados_de, d.bling_numero, d.bling_total, impressao(b), usuario, r2(d.frete / (1 + ac.pct / 100)), ac.pct, ac.origem]);
   return obter(db, id);
 }
 
@@ -371,10 +473,11 @@ export async function abrirDoBling(env, db, numero, usuario, fetchImpl = fetch) 
   const token = await tokenValido(env, db, fetchImpl);
   const b = await lerPropostaBling(token, r.rows[0].id, fetchImpl);
   const d = deBling(b);
-  const ins = await db.query(`INSERT INTO propostas_app (data, contato_id, cliente, documento, itens, desconto, frete, transportador_id, observacoes,
+  const ac = await pctDoCliente(db, d.contato_id);
+  const ins = await db.query(`INSERT INTO propostas_app (frete_original, acrescimo_pct, acrescimo_origem, data, contato_id, cliente, documento, itens, desconto, frete, transportador_id, observacoes,
        observacao_interna, aos_cuidados_de, criada_aqui, bling_id, bling_numero, bling_total, enviado_em, enviado_hash, pendente, criado_por, atualizado_por)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,false,$12,$13,$14,now(),$15,false,$16,$16) RETURNING id`,
+     VALUES ($17,$18,$19,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,false,$12,$13,$14,now(),$15,false,$16,$16) RETURNING id`,
   [d.data, d.contato_id, d.cliente, d.documento, JSON.stringify(d.itens), d.desconto, d.frete, d.transportador_id, d.observacoes,
-    d.observacao_interna, d.aos_cuidados_de, r.rows[0].id, d.bling_numero, d.bling_total, impressao(b), usuario]);
+    d.observacao_interna, d.aos_cuidados_de, r.rows[0].id, d.bling_numero, d.bling_total, impressao(b), usuario, r2(d.frete / (1 + ac.pct / 100)), ac.pct, ac.origem]);
   return obter(db, ins.rows[0].id);
 }

@@ -5,7 +5,7 @@
 // Campos alterados na proposta:
 //   - observacaoInterna: bloco "Frete cotado" com transportadora, nº da cotação online, valor de custo e prazo
 //     (o texto que já existir no campo é mantido; só o bloco anterior é trocado);
-//   - transporte.frete: valor da transportadora + acréscimo % do cadastro de transportadoras;
+//   - transporte.frete: valor da transportadora + acréscimo % do cliente (ou o padrão; ver src/acrescimo.js);
 //   - transportador: contato do Bling informado no cadastro de transportadoras (quando houver);
 //   - observacoes (sai na proposta impressa): linha compacta "cotação/valor.prazo", ex.: 23569/18715.4
 //     (nº da cotação online, quando houver; custo sem acréscimo só com os dígitos; prazo em dias).
@@ -13,6 +13,7 @@
 // A API do Bling (PUT) exige a proposta inteira: lemos a atual, trocamos só esses campos e devolvemos o resto.
 // Depois do envio, a proposta é lida de novo para conferir o que o Bling gravou de fato.
 import { BLING, BlingErro, blingGet, tokenValido } from './bling.js';
+import { pctDoCliente } from './acrescimo.js';
 
 export const SCHEMA_PROPOSTA = `
 CREATE TABLE IF NOT EXISTS transportadoras_cadastro (
@@ -80,13 +81,13 @@ export async function salvarCadastro(db, lista, usuario) {
   for (const t of lista.slice(0, 100)) {
     const nome = String(t.nome || '').trim().slice(0, 120);
     if (!nome) continue;
-    const pct = t.acrescimo_pct === '' || t.acrescimo_pct == null ? 0 : +String(t.acrescimo_pct).replace(',', '.');
-    if (!(pct >= 0 && pct <= 500)) throw erro(`Acréscimo inválido para ${nome}: informe um percentual entre 0 e 500.`);
+    const pct = t.acrescimo_pct === '' || t.acrescimo_pct == null ? null : +String(t.acrescimo_pct).replace(',', '.');
+    if (pct != null && !(pct >= 0 && pct <= 500)) throw erro(`Acréscimo inválido para ${nome}: informe um percentual entre 0 e 500.`);
     const cid = String(t.bling_contato_id ?? '').replace(/\D/g, '');
     await db.query(
       `INSERT INTO transportadoras_cadastro (nome, acrescimo_pct, bling_contato_id, bling_contato_nome, atualizado_por)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (nome) DO UPDATE SET acrescimo_pct = $2, bling_contato_id = $3, bling_contato_nome = $4,
+       VALUES ($1, COALESCE($2, 0), $3, $4, $5)
+       ON CONFLICT (nome) DO UPDATE SET acrescimo_pct = COALESCE($2, transportadoras_cadastro.acrescimo_pct), bling_contato_id = $3, bling_contato_nome = $4,
          atualizado_em = now(), atualizado_por = $5`,
       [nome, pct, cid ? +cid : null, cid ? String(t.bling_contato_nome || '').slice(0, 160) || null : null, usuario]);
   }
@@ -170,7 +171,8 @@ async function dadosDaCotacao(db, cotacaoId) {
 
 // Monta a proposta alterada a partir da atual (devolve também o "antes" e o "depois" para a prévia).
 export function montarProposta(atual, d) {
-  const pct = d.cad ? +d.cad.acrescimo_pct || 0 : 0;
+  // acréscimo: o do cliente da proposta (ou o padrão) — ver src/acrescimo.js
+  const pct = d.pct != null ? +d.pct : 0;
   const valorEnviado = r2(d.valor * (1 + pct / 100));
   const bloco = blocoObservacao(d);
   const compacto = linhaCompacta(d);
@@ -224,16 +226,18 @@ export async function previaEnvio(env, db, cotacaoId, fetchImpl = fetch) {
   const d = await dadosDaCotacao(db, cotacaoId);
   const token = await tokenValido(env, db, fetchImpl);
   const atual = await lerPropostaBling(token, d.c.bling_proposta_id, fetchImpl);
+  const ac = await pctDoCliente(db, atual.contato && atual.contato.id);
+  d.pct = ac.pct;
   const m = montarProposta(atual, d);
   const cfg = await configEnvio(db);
   let bloqueio = null;
   try { conferirModo(cfg, atual.numero ?? d.c.proposta_numero); } catch (e) { bloqueio = e.message; }
   const avisos = [];
-  if (!d.cad) avisos.push(`"${d.transportadora}" não está no cadastro de transportadoras: frete sem acréscimo e transportador não alterado.`);
+  if (!d.cad) avisos.push(`"${d.transportadora}" não está no cadastro de transportadoras: transportador não alterado.`);
   else if (!d.cad.bling_contato_id) avisos.push(`"${d.transportadora}" não tem o código do transportador no Bling: o transportador da proposta não será alterado.`);
   return {
     proposta: { id: d.c.bling_proposta_id, numero: String(atual.numero ?? d.c.proposta_numero ?? ''), cliente: (atual.contato && atual.contato.nome) || null },
-    transportadora: d.transportadora, valor_custo: d.valor, acrescimo_pct: m.pct, valor_enviado: m.valorEnviado,
+    transportadora: d.transportadora, valor_custo: d.valor, acrescimo_pct: m.pct, acrescimo_origem: ac.origem, valor_enviado: m.valorEnviado,
     transportador: d.cad && d.cad.bling_contato_id ? { id: +d.cad.bling_contato_id, nome: d.cad.bling_contato_nome } : null,
     antes: m.antes, depois: m.depois, bloco: m.bloco, avisos, bloqueio, modo: cfg,
     envios: (await db.query('SELECT id, criado_em, usuario, ok, valor_enviado, erro FROM bling_envios WHERE cotacao_id = $1 ORDER BY criado_em DESC LIMIT 5', [cotacaoId])).rows,
@@ -247,6 +251,7 @@ export async function enviarProposta(env, db, cotacaoId, usuario, fetchImpl = fe
   const atual = await lerPropostaBling(token, d.c.bling_proposta_id, fetchImpl);
   const numero = String(atual.numero ?? d.c.proposta_numero ?? '');
   conferirModo(await configEnvio(db), numero);
+  d.pct = (await pctDoCliente(db, atual.contato && atual.contato.id)).pct;
   const m = montarProposta(atual, d);
   const reg = (ok, erroMsg, conferencia) => db.query(
     `INSERT INTO bling_envios (usuario, cotacao_id, proposta_id, proposta_numero, transportadora, valor_custo, acrescimo_pct,

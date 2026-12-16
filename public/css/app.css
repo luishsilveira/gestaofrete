@@ -301,3 +301,10 @@ table.pa-itens input.num{text-align:right;max-width:110px}
 .pa-sit.sincronizada{background:#dcf5e3;color:#17643a}
 #pa_out tr.lin{cursor:pointer}
 #pa_ed textarea{width:100%;box-sizing:border-box;font-family:inherit}
+.pa-campo{padding:8px 10px;border:1px dashed var(--line);border-radius:8px;min-width:110px;font-weight:600;background:rgba(0,0,0,.02)}
+table.pa-cot{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}
+table.pa-cot th,table.pa-cot td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left}
+table.pa-cot td.n,table.pa-cot th.n{text-align:right}
+table.pa-cot tr.esc td{background:#eef7d9}
+table.pa-cot tr.sem td{color:var(--mut)}
+.pa-hist{margin-top:10px}

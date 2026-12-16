@@ -231,3 +231,14 @@ Depois abra http://localhost:8000
 - "Continuar aqui uma proposta do Bling" abre uma proposta existente para editar por esta tela.
 - Modo do envio: desligado bloqueia; **teste** cria com a marca [TESTE] na observação interna e só altera propostas criadas aqui; ligado grava normalmente. Tudo fica em `bling_envios`.
 - Permissões: `menu.propostas` (montar e salvar aqui) e `acao.proposta_criar` (gravar no Bling).
+
+### Cotação dentro da proposta (15/12/2026)
+- Na própria proposta: CEP de entrega (vem do cadastro do cliente no Bling), peso e valor da NF (calculados pelos itens: peso dos produtos/kits e IPI pela alíquota usada antes; podem ser alterados) e volumes. "Cotar frete" usa o mesmo motor da calculadora (tabelas + APIs), já com o CPF/CNPJ do cliente.
+- Cada cotação concluída fica no **histórico da proposta** (tabela `cotacoes`, coluna `proposta_app_id`) e aparece também no Histórico de cotações.
+- "Usar esta" leva a transportadora, o prazo e o valor para a proposta. O **valor original** pode ser alterado (valor negociado por telefone): a diferença vira valor manual da cotação com motivo "Desconto ou negociação" (entra em Divergências).
+- **Valor cobrado** = valor original + acréscimo. Ao enviar ao Bling: `transporte.frete` = cobrado; observação interna com o bloco "Frete cotado" (custo real) e observações com a linha cotação/valor.prazo, como no envio da cotação.
+
+### Acréscimo no frete (Transportadoras → Cadastro de transportadoras)
+- Substitui o acréscimo por transportadora. Vale sempre o **percentual padrão**; clientes da relação "Clientes com percentual diferenciado" usam o percentual deles, inclusive 0% (cobrado = original).
+- Enquanto o padrão não for gravado, usa o acréscimo mais comum do cadastro antigo por transportadora.
+- Vale para a tela Propostas e para o envio da cotação para a proposta no Bling. Código em `src/acrescimo.js`.
