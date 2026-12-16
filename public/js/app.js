@@ -728,8 +728,8 @@ function caixaBusca(inp,res,buscar,desenhar,escolher){
   return rodar;
 }
 const desenharContato=c=>`<b>${esc(c.nome)}</b> <span class="small">${esc(c.documento||'')} · cód. ${c.id}${c.situacao&&c.situacao!=='A'?' · inativo':''}</span>`;
-const buscaCli=caixaBusca($('pa_cli'),$('pa_cli_res'),async q=>(await api('/api/propostas-app/clientes?q='+encodeURIComponent(q))).clientes,desenharContato,
-  async c=>{ PA.contato_id=c.id; PA.cliente=c.nome; PA.documento=c.documento; mostrarCliente();
+const buscaCli=caixaBusca($('pa_cli'),$('pa_cli_res'),async q=>(await api('/api/propostas-app/clientes?q='+encodeURIComponent(q))).clientes,desenharContato,c=>escolherClientePA(c));
+async function escolherClientePA(c){ PA.contato_id=c.id; PA.cliente=c.nome; PA.documento=c.documento; mostrarCliente();
     $('pa_cli_sel').insertAdjacentHTML('beforeend',' <span class="small">· buscando endereço…</span>');
     try{ const d=await api('/api/propostas-app/cliente?id='+c.id);
       PA.documento=d.documento||PA.documento; PA.cidade=d.cidade; PA.uf=d.uf; PA._regra={pct:d.acrescimo_pct,origem:d.acrescimo_origem};
@@ -737,7 +737,50 @@ const buscaCli=caixaBusca($('pa_cli'),$('pa_cli_res'),async q=>(await api('/api/
       if(d.cep) $('pa_cep').value=fmtCep(+d.cep);
       mostrarCliente(); if(!d.cep) $('pa_cli_sel').insertAdjacentHTML('beforeend',' <span class="aviso">· cliente sem CEP no Bling: informe o CEP de entrega</span>');
     }catch(e){ mostrarCliente(); const ac=await pctPara(c.id); PA._regra=ac; if(PA.acrescimo_origem!=='manual'){ PA.acrescimo_pct=ac.pct; PA.acrescimo_origem=ac.origem; $('pa_pct').value=String(ac.pct).replace('.',','); } }
-    totaisPA(); });
+    totaisPA(); }
+// ----- cadastro de cliente novo (grava no Bling e já escolhe na proposta) -----
+function formClienteNovo(){
+  const C=(id,rot,cls='c2',extra='')=>`<div class="${cls}"><label>${rot}</label><input id="cn_${id}" ${extra}></div>`;
+  abrirModal(`<div class="modal-cab"><h2>Cadastrar cliente no Bling</h2><button class="x" data-fechar aria-label="Fechar">×</button></div>
+    <div class="modal-corpo"><div class="cli-form">
+      <div class="c2"><label>Tipo</label><select id="cn_tipo"><option value="J">Pessoa jurídica (CNPJ)</option><option value="F">Pessoa física (CPF)</option></select></div>
+      <div class="c2"><label id="cn_doc_rot">CNPJ</label><input id="cn_documento" inputmode="numeric"></div>
+      <div class="c2" style="align-self:end"><button class="btn btn2" id="cn_buscar" type="button">Preencher pelo CNPJ</button></div>
+      ${C('nome','Nome / razão social','c4')}${C('fantasia','Nome fantasia','c2')}
+      <div class="c2"><label>Inscrição estadual</label><select id="cn_indicador_ie"><option value="1">Contribuinte (tem IE)</option><option value="2">Contribuinte isento</option><option value="9">Não contribuinte</option></select></div>
+      ${C('ie','Nº da IE','c2','inputmode="numeric"')}${C('email','E-mail','c2','type="email"')}
+      ${C('telefone','Telefone','c2','inputmode="tel"')}${C('celular','Celular','c2','inputmode="tel"')}
+      <div class="c2"></div>
+      ${C('cep','CEP','c2','inputmode="numeric"')}${C('endereco','Endereço (rua)','c4')}
+      ${C('numero','Número','c2')}${C('complemento','Complemento','c2')}${C('bairro','Bairro','c2')}
+      ${C('municipio','Cidade','c4')}${C('uf','UF','c2','maxlength="2" style="text-transform:uppercase"')}
+    </div><p class="small" id="cn_st" style="margin-top:10px">Antes de criar, o sistema confere se o CPF/CNPJ já existe no Bling.</p></div>
+    <div class="modal-rod"><span class="esp"></span><button class="btn btn2" data-fechar>Cancelar</button><button class="btn" id="cn_salvar">Cadastrar no Bling e usar na proposta</button></div>`);
+  const st=(m,c='small')=>{ $('cn_st').className=c; $('cn_st').innerHTML=m; };
+  const tipo=()=>{ const j=$('cn_tipo').value==='J'; $('cn_doc_rot').textContent=j?'CNPJ':'CPF'; $('cn_buscar').classList.toggle('hide',!j); if(!j) $('cn_indicador_ie').value='9'; else if($('cn_indicador_ie').value==='9') $('cn_indicador_ie').value='1'; ie(); };
+  const ie=()=>{ $('cn_ie').disabled=$('cn_indicador_ie').value!=='1'; if($('cn_ie').disabled) $('cn_ie').value=''; };
+  $('cn_tipo').onchange=tipo; $('cn_indicador_ie').onchange=ie; ie();
+  const preencher=o=>Object.entries(o).forEach(([k,v])=>{ const e=$('cn_'+k); if(e&&v!=null&&v!=='') e.value=v; });
+  $('cn_buscar').onclick=async()=>{ st('Consultando o CNPJ…');
+    try{ const d=await api('/api/propostas-app/cnpj?c='+$('cn_documento').value.replace(/\D/g,''));
+      preencher({nome:d.nome,fantasia:d.fantasia,cep:d.cep?fmtCep(+d.cep):'',endereco:d.endereco,numero:d.numero,complemento:d.complemento,bairro:d.bairro,municipio:d.municipio,uf:d.uf,email:d.email&&d.email.toLowerCase(),telefone:d.telefone,ie:d.ie});
+      st(`Dados da Receita preenchidos${d.situacao?` (situação: ${esc(d.situacao)})`:''}. Confira a inscrição estadual.`,d.situacao&&!/ativa/i.test(d.situacao)?'aviso':'small'); }
+    catch(e){ st(esc(e.message),'aviso'); } };
+  $('cn_documento').addEventListener('keydown',e=>{ if(e.key==='Enter'&&$('cn_tipo').value==='J'){ e.preventDefault(); $('cn_buscar').click(); } });
+  $('cn_cep').addEventListener('change',async()=>{ const c=$('cn_cep').value.replace(/\D/g,''); if(c.length!==8) return;
+    try{ const j=await buscaJSON(`https://viacep.com.br/ws/${c}/json/`); if(j&&!j.erro){ if(!$('cn_endereco').value) $('cn_endereco').value=j.logradouro||''; if(!$('cn_bairro').value) $('cn_bairro').value=j.bairro||''; $('cn_municipio').value=j.localidade||$('cn_municipio').value; $('cn_uf').value=j.uf||$('cn_uf').value; } }catch(e){} });
+  $('cn_salvar').onclick=async()=>{ $('cn_salvar').disabled=true; st('Cadastrando no Bling…');
+    const d=Object.fromEntries(['tipo','documento','nome','fantasia','indicador_ie','ie','email','telefone','celular','cep','endereco','numero','complemento','bairro','municipio','uf'].map(k=>[k,$('cn_'+k).value]));
+    try{ const c=await api('/api/propostas-app/cliente-novo',jsonPost(d)); fecharModal();
+      await escolherClientePA({id:c.id,nome:c.nome,documento:c.documento});
+      $('pa_status').innerHTML=`<span class="ok-txt">Cliente ${esc(c.nome)} cadastrado no Bling (código ${c.id}) e escolhido na proposta.</span>`; }
+    catch(e){ $('cn_salvar').disabled=false;
+      if(e.codigo==='ja_existe'&&e.contato){ st(`${esc(e.message)} <button class="btn btn-mini" id="cn_usar">Usar este cliente</button>`,'aviso');
+        $('cn_usar').onclick=async()=>{ fecharModal(); await escolherClientePA(e.contato); }; }
+      else st(esc(e.message),'aviso'); } };
+  tipo(); $('cn_documento').focus();
+}
+$('pa_cli_novo').onclick=e=>{ e.preventDefault(); if(PA) formClienteNovo(); };
 $('pa_cli').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); buscaCli(); } };
 const buscaProd=caixaBusca($('pa_prod'),$('pa_prod_res'),async q=>(await api('/api/propostas-app/produtos?q='+encodeURIComponent(q))).produtos,
   p=>`<b>${esc(p.codigo||'')}</b> ${esc(p.nome||'')} <span class="small">${p.preco!=null?brl(+p.preco):''} ${esc(p.unidade||'')}</span>`,
@@ -1256,7 +1299,7 @@ $('cp').onclick=()=>navigator.clipboard.writeText(JSON.stringify(TABELAS,null,1)
 const fmtCep=n=>n?String(n).padStart(8,'0').replace(/(\d{5})(\d{3})/,'$1-$2'):'';
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function api(path,opt){ const r=await fetch(path,opt); let j=null; try{ j=await r.json(); }catch(e){}
-  if(!r.ok){ const e=Object.assign(new Error((j&&j.erro)||('HTTP '+r.status)),{codigo:j&&j.codigo,status:r.status});
+  if(!r.ok){ const e=Object.assign(new Error((j&&j.erro)||('HTTP '+r.status)),{codigo:j&&j.codigo,status:r.status,contato:j&&j.contato});
     if(['nao_cadastrado','inativo'].includes(e.codigo)) bloquear(e.message); else if(e.codigo==='sem_permissao') setTimeout(reverPermissoes,0);
     throw e; } return j; }
 // Sair: encerra a sessão do Cloudflare Access na aplicação e no domínio do time; sem isso o navegador volta sempre com o mesmo e-mail.

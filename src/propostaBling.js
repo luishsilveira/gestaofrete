@@ -204,7 +204,7 @@ export async function blingEscrever(token, metodo, caminho, corpo, fetchImpl = f
   if (r.ok) return j;
   if (r.status === 401) throw new BlingErro('O Bling recusou o acesso. Conecte de novo ao Bling.', 409, 'desconectado');
   if (r.status === 403) {
-    const doc = /pedido/.test(oque) ? 'Pedidos de Venda' : 'Propostas Comerciais';
+    const doc = /pedido/.test(oque) ? 'Pedidos de Venda' : /cliente|contato/.test(oque) ? 'Contatos' : 'Propostas Comerciais';
     throw new BlingErro(`O aplicativo do Bling não tem permissão para gravar ${doc}. Libere a edição de ${doc} no aplicativo do Bling (central de extensões → seu aplicativo → escopos) e clique em "Reconectar ao Bling".`, 403, 'permissao');
   }
   const e = (j && j.error) || {};

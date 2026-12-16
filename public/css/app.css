@@ -321,3 +321,6 @@ table.pa-cot tr.sem td{color:var(--mut)}
 .pa-pag{display:grid;grid-template-columns:minmax(200px,1.2fr) minmax(160px,1fr) 2fr;gap:12px;align-items:start;margin-bottom:10px}
 .pa-pag select,.pa-pag input{width:100%;box-sizing:border-box}
 @media (max-width:900px){.pa-pag{grid-template-columns:1fr 1fr}.pa-pag>div:last-child{grid-column:1/-1}}
+.cli-form{display:grid;grid-template-columns:repeat(6,1fr);gap:4px 12px}
+.cli-form .c2{grid-column:span 2}.cli-form .c3{grid-column:span 3}.cli-form .c4{grid-column:span 4}.cli-form .c6{grid-column:1/-1}
+@media (max-width:700px){.cli-form{grid-template-columns:1fr 1fr}.cli-form>div{grid-column:span 2!important}}

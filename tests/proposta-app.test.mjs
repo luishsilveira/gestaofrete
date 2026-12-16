@@ -41,6 +41,7 @@ const propostas = {
     transporte: { frete: 0 }, itens: [{ id: 9, produto: { id: 500 }, codigo: 'X', quantidade: 5, valor: 100 }], observacoes: '', observacaoInterna: '' },
 };
 let proximo = 400; const chamadas = [];
+const contatosNovos = [];
 let proximoPed = 900, recusarPedido = false, totalPedido = null;
 const pedidos = { 800: { id: 800, numero: 4000, data: '2026-12-01', loja: { id: 0 }, naturezaOperacao: { id: 33 }, categoria: { id: 44 }, vendedor: { id: 78 },
   desconto: { valor: 0, unidade: 'REAL' }, transporte: { fretePorConta: 0, contato: { id: 1 } }, itens: [{ id: 1, produto: { id: 500 }, quantidade: 1, valor: 1, desconto: 0 }],
@@ -67,6 +68,9 @@ globalThis.fetch = async (url, opt = {}) => {
   }
   if ((m = u.match(/^\/pedidos\/vendas\/(\d+)$/))) return pedidos[m[1]] ? R(200, { data: structuredClone(pedidos[m[1]]) }) : R(404, {});
   if (u.startsWith('/formas-pagamentos')) return R(200, { data: [{ id: 66, descricao: 'Boleto', situacao: 1 }, { id: 67, descricao: 'PIX', situacao: 1 }, { id: 68, descricao: 'Velha', situacao: 0 }] });
+  if (u.startsWith('https://brasilapi.com.br/api/cnpj/v1/')) return R(200, { razao_social: 'PLASTICOS EXEMPLO LTDA', nome_fantasia: 'EXEMPLO', cep: '95700000', descricao_tipo_de_logradouro: 'RUA', logradouro: 'DAS FLORES', numero: '100', bairro: 'CENTRO', municipio: 'BENTO GONCALVES', uf: 'RS', ddd_telefone_1: '5430000000' });
+  if (u === '/contatos' && opt.method === 'POST') { const b = JSON.parse(opt.body); chamadas.push({ m: 'POSTCLI', b }); contatosNovos.push({ id: 7777, ...b }); return R(201, { data: { id: 7777 } }); }
+  if (u.startsWith('/contatos?') && contatosNovos.some((c) => u.includes(c.numeroDocumento))) { const c = contatosNovos.find((x) => u.includes(x.numeroDocumento)); return R(200, { data: [{ id: c.id, nome: c.nome, numeroDocumento: c.numeroDocumento }] }); }
   if (u.startsWith('/contatos?')) return R(200, { data: [{ id: 9, nome: 'MAICON BEDIN', numeroDocumento: '111', situacao: 'A' }] });
   return R(404, {});
 };
@@ -289,6 +293,27 @@ r = await api(`/api/propostas-app/${idO}/enviar`, 'POST', {});
 const pO = chamadas.filter((x) => x.m === 'POST').pop().b;
 t('envio não duplica a linha compacta nem a condição', pO.observacoes === 'Validade 10 dias\n555/8000.4\nCondição de pagamento: à vista');
 t('envio não duplica o bloco (troca pelo completo)', (pO.observacaoInterna.match(/Frete cotado/g) || []).length === 1 && pO.observacaoInterna.includes('R$ 80,00') && pO.observacaoInterna.includes('4 dias úteis'));
+
+// ---------- cadastro de cliente novo
+const { cpfValido, cnpjValido } = await import('../src/clienteApp.js');
+t('valida CPF e CNPJ', cpfValido('529.982.247-25') && !cpfValido('529.982.247-24') && cnpjValido('11.222.333/0001-81') && !cnpjValido('11.222.333/0001-82'));
+r = await api('/api/propostas-app/cnpj?c=11222333000181');
+t('preenche pelo CNPJ', r.status === 200 && r.j.nome === 'PLASTICOS EXEMPLO LTDA' && r.j.cep === '95700000' && r.j.endereco === 'RUA DAS FLORES');
+const novoCli = { tipo: 'J', documento: '11.222.333/0001-81', nome: 'PLASTICOS EXEMPLO LTDA', cep: '95700-000', endereco: 'RUA DAS FLORES', numero: '100', bairro: 'CENTRO', municipio: 'BENTO GONCALVES', uf: 'rs', indicador_ie: 2, email: 'compras@exemplo.com.br' };
+r = await api('/api/propostas-app/cliente-novo', 'POST', { ...novoCli, documento: '11.222.333/0001-82' });
+t('recusa CNPJ inválido', r.status === 400 && r.j.erro.includes('CNPJ'));
+r = await api('/api/propostas-app/cliente-novo', 'POST', { ...novoCli, indicador_ie: 1 });
+t('contribuinte exige IE', r.status === 400 && r.j.erro.includes('inscrição estadual'));
+r = await api('/api/propostas-app/cliente-novo', 'POST', novoCli);
+const pc1 = chamadas.filter((x) => x.m === 'POSTCLI').pop().b;
+t('cria o cliente no Bling', r.status === 201 && r.j.id === 7777 && r.j.cep === '95700000' && r.j.uf === 'RS');
+t('corpo do contato', pc1.tipo === 'J' && pc1.numeroDocumento === '11222333000181' && pc1.indicadorIe === 2 && !('ie' in pc1) && pc1.endereco.geral.cep === '95700-000' && pc1.endereco.geral.municipio === 'BENTO GONCALVES');
+r = await api('/api/propostas-app/cliente-novo', 'POST', novoCli);
+t('não duplica: devolve o contato existente', r.status === 409 && r.j.codigo === 'ja_existe' && r.j.contato.id === 7777);
+await api('/api/bling/envio-config', 'POST', { modo: 'desligado', numero_teste: '159504' });
+r = await api('/api/propostas-app/cliente-novo', 'POST', { ...novoCli, documento: '529.982.247-25', tipo: 'F', nome: 'Fulano de Tal' });
+t('modo desligado bloqueia', r.status === 409 && r.j.erro.includes('desligado'));
+await api('/api/bling/envio-config', 'POST', { modo: 'teste', numero_teste: '159504' });
 
 console.log(`\n${ok} ok, ${fail} falha(s)`);
 process.exit(fail ? 1 : 0);

@@ -16,6 +16,7 @@ import * as PA from './propostaApp.js';
 import * as AC from './acrescimo.js';
 import * as PED from './pedidoApp.js';
 import { formasPagamento } from './pagamento.js';
+import { dadosCnpj, criarCliente } from './clienteApp.js';
 import { SCHEMA_DOCS, buscarPedido, buscarProposta, buscarNota, completarProdutos, gravarPedidos, gravarPropostas, gravarNotas, sincronizarTudo } from './sync.js';
 
 const SCHEMA = `
@@ -696,6 +697,8 @@ export default {
         if (url.pathname === '/api/propostas-app' && request.method === 'POST') { const d = await corpoJson(); return json(await comBanco(env, ctx, (db) => PA.salvar(db, d, usuario))); }
         if (url.pathname === '/api/propostas-app/produtos') return json({ produtos: await comBanco(env, ctx, (db) => PA.buscarProdutos(db, q.get('q'))) });
         if (url.pathname === '/api/propostas-app/clientes') return json({ clientes: await comBanco(env, ctx, (db) => PA.buscarClientes(env, db, q.get('q'))) });
+        if (url.pathname === '/api/propostas-app/cnpj') return json(await dadosCnpj(q.get('c')));
+        if (url.pathname === '/api/propostas-app/cliente-novo' && request.method === 'POST') { const d = await corpoJson(); return json(await comBanco(env, ctx, (db) => criarCliente(env, db, d, usuario)), 201); }
         if (url.pathname === '/api/propostas-app/formas-pagamento') return json({ formas: await comBanco(env, ctx, (db) => formasPagamento(env, db)) });
         if (url.pathname === '/api/propostas-app/transportadoras') return json({ transportadoras: await comBanco(env, ctx, (db) => PA.transportadorasCadastro(db)) });
         if (url.pathname === '/api/propostas-app/cliente') return json(await comBanco(env, ctx, (db) => PA.dadosCliente(env, db, q.get('id'))));
@@ -725,7 +728,7 @@ export default {
     } catch (e) {
       if (e instanceof AcessoErro) return json({ erro: e.message, codigo: e.codigo }, e.status);
       if (e instanceof BlingErro) return json({ erro: e.message, codigo: e.codigo }, e.status);
-      if (e.status >= 400 && e.status < 500) return json({ erro: e.message }, e.status);
+      if (e.status >= 400 && e.status < 500) return json({ erro: e.message, ...(e.codigo ? { codigo: e.codigo } : {}), ...(e.contato ? { contato: e.contato } : {}) }, e.status);
       console.error('Erro na API', url.pathname, e);
       return json({ erro: 'Erro ao acessar o banco de dados.', detalhe: String(e && e.message || e) }, 500);
     }
