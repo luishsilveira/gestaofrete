@@ -222,3 +222,12 @@ Depois abra http://localhost:8000
 - Hospedagem: Cloudflare Workers (site estático em `public/` + servidor em `src/index.js`), ligado a este repositório (branch `main`). Deploy command: `npx wrangler deploy`. As dependências do `package.json` são instaladas no build.
 - Acesso: Cloudflare Access, com login por código enviado ao e-mail.
 - Domínio: subdomínio do cliente (ex.: `frete.proloplast.com.br`).
+
+## Propostas feitas aqui (Vendas → Propostas)
+- A equipe monta a proposta no app (cliente do Bling, produtos importados, desconto, frete, observações) e grava no Bling: **nova** = POST `/propostas-comerciais`; **já enviada** = PUT sobre a proposta atual.
+- Vendedor, unidade de negócio, garantia e modalidade do frete vêm da **proposta modelo** (Configurações → Envio para o Bling; em branco usa a proposta de teste).
+- "Usar frete da cotação nº" preenche transportadora, frete (com o acréscimo do cadastro) e transportador.
+- Sincronização: depois de cada envio, guardamos a impressão do que o Bling gravou. Se a importação (a cada 5 min) trouxer a proposta diferente, a lista mostra **Alterada no Bling** e quais campos; "Trazer a versão do Bling" atualiza aqui.
+- "Continuar aqui uma proposta do Bling" abre uma proposta existente para editar por esta tela.
+- Modo do envio: desligado bloqueia; **teste** cria com a marca [TESTE] na observação interna e só altera propostas criadas aqui; ligado grava normalmente. Tudo fica em `bling_envios`.
+- Permissões: `menu.propostas` (montar e salvar aqui) e `acao.proposta_criar` (gravar no Bling).

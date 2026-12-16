@@ -12,6 +12,7 @@ import { analisarMarketplace, lerFixos, salvarFixos, sugestoesFixos } from './ma
 import { SCHEMA_ONLINE, MIGRAR_ONLINE, cotarOnline, testarIntegracao, statusIntegracoes, ativarIntegracao, configuracao, salvarConfiguracao } from './online.js';
 import { SCHEMA_PROPOSTA, configEnvio, salvarConfigEnvio, listarCadastro, salvarCadastro, buscarContatosBling, previaEnvio, enviarProposta } from './propostaBling.js';
 import { rastrear, listaCadeia } from './cadeia.js';
+import * as PA from './propostaApp.js';
 import { SCHEMA_DOCS, buscarPedido, buscarProposta, buscarNota, completarProdutos, gravarPedidos, gravarPropostas, gravarNotas, sincronizarTudo } from './sync.js';
 
 const SCHEMA = `
@@ -124,6 +125,7 @@ async function comBanco(env, ctx, fn) {
       await client.query(SCHEMA_ACESSO);
       await client.query(SCHEMA_CREDENCIAIS);
       await client.query(SCHEMA_PROPOSTA);
+      await client.query(PA.SCHEMA_PROPOSTA_APP);
       await prepararAcesso(client);
       esquemaPronto = true;
     }
@@ -685,6 +687,24 @@ export default {
       if (url.pathname === '/api/bling/proposta/enviar' && request.method === 'POST') {
         const d = await corpoJson();
         return json(await comBanco(env, ctx, (db) => enviarProposta(env, db, +d.cotacao_id, usuario)));
+      }
+      // propostas montadas aqui e gravadas no Bling (src/propostaApp.js)
+      if (url.pathname.startsWith('/api/propostas-app')) {
+        const q = url.searchParams;
+        const m = url.pathname.match(/^\/api\/propostas-app\/(\d+)(?:\/(\w+))?$/);
+        if (url.pathname === '/api/propostas-app' && request.method === 'GET')
+          return json({ propostas: await comBanco(env, ctx, (db) => PA.listar(db, { busca: q.get('busca'), de: q.get('de'), ate: q.get('ate'), estado: q.get('estado') })) });
+        if (url.pathname === '/api/propostas-app' && request.method === 'POST') { const d = await corpoJson(); return json(await comBanco(env, ctx, (db) => PA.salvar(db, d, usuario))); }
+        if (url.pathname === '/api/propostas-app/produtos') return json({ produtos: await comBanco(env, ctx, (db) => PA.buscarProdutos(db, q.get('q'))) });
+        if (url.pathname === '/api/propostas-app/clientes') return json({ clientes: await comBanco(env, ctx, (db) => PA.buscarClientes(env, db, q.get('q'))) });
+        if (url.pathname === '/api/propostas-app/cotacao') return json(await comBanco(env, ctx, (db) => PA.freteDaCotacao(db, +q.get('id'))));
+        if (url.pathname === '/api/propostas-app/abrir' && request.method === 'POST') { const d = await corpoJson(); return json(await comBanco(env, ctx, (db) => PA.abrirDoBling(env, db, d.numero, usuario))); }
+        if (m && !m[2] && request.method === 'GET') return json(await comBanco(env, ctx, (db) => PA.obter(db, +m[1])));
+        if (m && !m[2] && request.method === 'DELETE') return json(await comBanco(env, ctx, (db) => PA.excluirRascunho(db, +m[1])));
+        if (m && m[2] === 'previa') return json(await comBanco(env, ctx, (db) => PA.previa(env, db, +m[1])));
+        if (m && m[2] === 'enviar' && request.method === 'POST') return json(await comBanco(env, ctx, (db) => PA.enviar(env, db, +m[1], usuario)));
+        if (m && m[2] === 'trazer' && request.method === 'POST') return json(await comBanco(env, ctx, (db) => PA.trazerDoBling(env, db, +m[1], usuario)));
+        return json({ erro: 'Rota não encontrada.' }, 404);
       }
       if (url.pathname === '/api/motivos') return json({ motivos: MOTIVOS });
       return json({ erro: 'Rota não encontrada.' }, 404);

@@ -282,3 +282,22 @@ pre.obs-pre{color:var(--ink);white-space:pre-wrap;font:12px/1.4 ui-monospace,Con
 .ok-txt{color:var(--ok);font-weight:600}
 table.cad th{text-align:left;white-space:nowrap;vertical-align:top;color:var(--azul)}
 table.cad td{vertical-align:top}
+
+/* propostas feitas aqui */
+.pa-res{position:absolute;z-index:20;left:0;right:0;background:var(--card,#fff);border:1px solid var(--line);border-radius:8px;max-height:280px;overflow:auto;box-shadow:0 6px 18px rgba(0,0,0,.12)}
+.pa-res div{padding:7px 10px;cursor:pointer;font-size:13px}
+.pa-res div:hover{background:rgba(0,0,0,.05)}
+table.pa-itens{width:100%;border-collapse:collapse;font-size:13px}
+table.pa-itens th,table.pa-itens td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}
+table.pa-itens .num{text-align:right}
+table.pa-itens input{width:100%;min-width:60px;padding:4px 6px}
+table.pa-itens input.num{text-align:right;max-width:110px}
+.pa-tot{display:flex;gap:18px;flex-wrap:wrap;margin:10px 0;font-size:14px}
+.pa-tot b{font-size:16px}
+.pa-sit{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;background:rgba(0,0,0,.06)}
+.pa-sit.rascunho{background:#eef2f7;color:#445}
+.pa-sit.alterada_aqui{background:#fff4d6;color:#8a5a00}
+.pa-sit.alterada_bling{background:#fde2e2;color:#9b1c1c}
+.pa-sit.sincronizada{background:#dcf5e3;color:#17643a}
+#pa_out tr.lin{cursor:pointer}
+#pa_ed textarea{width:100%;box-sizing:border-box;font-family:inherit}

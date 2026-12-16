@@ -64,9 +64,10 @@ export async function configEnvio(db) {
 export async function salvarConfigEnvio(db, c, usuario) {
   const modo = ['desligado', 'teste', 'ligado'].includes(c.modo) ? c.modo : 'teste';
   const numero_teste = String(c.numero_teste || '').replace(/\D/g, '') || MODO_PADRAO.numero_teste;
+  const modelo_numero = String(c.modelo_numero || '').replace(/\D/g, '');
   await db.query(`INSERT INTO app_config (chave, valor, atualizado_por) VALUES ('envio_proposta', $1, $2)
                   ON CONFLICT (chave) DO UPDATE SET valor = $1, atualizado_em = now(), atualizado_por = $2`,
-  [JSON.stringify({ modo, numero_teste }), usuario]);
+  [JSON.stringify({ modo, numero_teste, modelo_numero }), usuario]);
   return configEnvio(db);
 }
 
@@ -188,10 +189,10 @@ export function montarProposta(atual, d) {
   };
 }
 
-// PUT no Bling, com a mensagem de erro detalhada (campos recusados).
-export async function blingPut(token, caminho, corpo, fetchImpl = fetch) {
+// Gravação no Bling (PUT/POST), com a mensagem de erro detalhada (campos recusados).
+export async function blingEscrever(token, metodo, caminho, corpo, fetchImpl = fetch, oque = 'a alteração da proposta') {
   const r = await fetchImpl(BLING.apiBase + caminho, {
-    method: 'PUT',
+    method: metodo,
     headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'content-type': 'application/json' },
     body: JSON.stringify(corpo),
   });
@@ -199,13 +200,14 @@ export async function blingPut(token, caminho, corpo, fetchImpl = fetch) {
   try { j = await r.json(); } catch { /* 204 sem corpo */ }
   if (r.ok) return j;
   if (r.status === 401) throw new BlingErro('O Bling recusou o acesso. Conecte de novo ao Bling.', 409, 'desconectado');
-  if (r.status === 403) throw new BlingErro('O aplicativo do Bling não tem permissão para alterar propostas comerciais. Libere a edição de Propostas Comerciais no aplicativo do Bling e clique em "Reconectar ao Bling".', 403, 'permissao');
+  if (r.status === 403) throw new BlingErro('O aplicativo do Bling não tem permissão para criar ou alterar propostas comerciais. Libere a edição de Propostas Comerciais no aplicativo do Bling e clique em "Reconectar ao Bling".', 403, 'permissao');
   const e = (j && j.error) || {};
   const campos = (Array.isArray(e.fields) ? e.fields : []).map((f) => [f.element, f.msg].filter(Boolean).join(': ')).filter(Boolean);
-  throw new BlingErro(`O Bling recusou a alteração da proposta${e.description || e.message ? ': ' + (e.description || e.message) : ''}${campos.length ? ' — ' + campos.join('; ') : ''} (HTTP ${r.status}).`, 400, 'recusado');
+  throw new BlingErro(`O Bling recusou ${oque}${e.description || e.message ? ': ' + (e.description || e.message) : ''}${campos.length ? ' — ' + campos.join('; ') : ''} (HTTP ${r.status}).`, 400, 'recusado');
 }
+export const blingPut = (token, caminho, corpo, fetchImpl = fetch) => blingEscrever(token, 'PUT', caminho, corpo, fetchImpl);
 
-async function lerPropostaBling(token, id, fetchImpl) {
+export async function lerPropostaBling(token, id, fetchImpl) {
   const j = await blingGet(token, `/propostas-comerciais/${id}`, fetchImpl);
   if (!j || !j.data) throw erro('Proposta não encontrada no Bling (pode ter sido excluída).', 404);
   return j.data;

@@ -23,7 +23,8 @@
 <a href="#bling-propostas" data-p="bling-propostas" class="bl hide" data-perm="menu.bling"><i>▤</i>Propostas</a>
 <a href="#bling-notas" data-p="bling-notas" class="bl hide" data-perm="menu.bling"><i>▤</i>Notas fiscais</a>
 <a href="#bling-produtos" data-p="bling-produtos" class="bl hide" data-perm="menu.bling"><i>▤</i>Produtos</a>
-<div class="grupo" data-perm="menu.mkt">Vendas</div>
+<div class="grupo" data-perm="menu.mkt menu.propostas">Vendas</div>
+<a href="#propostas" data-p="propostas" data-perm="menu.propostas"><i>✎</i>Propostas (feitas aqui)</a>
 <a href="#mkt" data-p="mkt" data-perm="menu.mkt"><i>◆</i>Resultado no marketplace</a>
 <div class="grupo" data-perm="menu.hist menu.div menu.cadeia">Análises</div>
 <a href="#cadeia" data-p="cadeia" data-perm="menu.cadeia"><i>→</i>Proposta → Pedido → Nota</a>
@@ -145,6 +146,10 @@
 <div><label>Situação</label><select id="ev_modo"><option value="teste">Modo de teste: só a proposta de teste</option><option value="ligado">Ligado: todas as propostas</option><option value="desligado">Desligado</option></select></div>
 <div><label>Nº da proposta de teste</label><input id="ev_teste" inputmode="numeric" maxlength="12"></div>
 </div>
+<div class="row2">
+<div><label>Proposta modelo (para propostas novas)</label><input id="ev_modelo" inputmode="numeric" maxlength="12" placeholder="em branco: a proposta de teste"></div>
+<div class="small" style="align-self:end">Propostas criadas na tela <b>Propostas (feitas aqui)</b> copiam desta proposta do Bling o vendedor, a unidade de negócio, a garantia e a modalidade do frete. No modo de teste, a proposta nova é criada com a marca [TESTE] na observação interna e só propostas criadas aqui podem ser alteradas.</div>
+</div>
 <button class="btn" id="ev_salvar" data-perm="acao.configuracoes">Salvar</button> <span class="small" id="ev_status"></span>
 </div>
 </section>
@@ -183,6 +188,57 @@
 </div>
 </section>
 
+<section id="propostas" class="hide">
+<div id="pa_lista" class="card">
+<h2>Propostas feitas aqui</h2>
+<p class="small">Monte a proposta aqui (cliente, itens, frete e observações) e grave no Bling. Depois de enviada, a proposta continua sendo editada por aqui; se alguém alterar no Bling, a lista mostra <b>Alterada no Bling</b> e você escolhe entre trazer a versão do Bling ou enviar a daqui de novo. A importação do Bling roda a cada 5 minutos.</p>
+<div class="mkt-filtros">
+<div><label>Buscar</label><input id="pa_busca" placeholder="cliente, CPF/CNPJ ou nº"></div>
+<div><label>Situação</label><select id="pa_estado"><option value="">Todas</option><option value="rascunho">Rascunho (só aqui)</option><option value="alterada_aqui">Alterada aqui (falta enviar)</option><option value="alterada_bling">Alterada no Bling</option><option value="sincronizada">Igual ao Bling</option></select></div>
+<div><label>Data da proposta: de</label><input type="date" id="pa_de"></div><div><label>até</label><input type="date" id="pa_ate"></div>
+<div><button class="btn" id="pa_go">Filtrar</button></div>
+<div style="margin-left:auto"><button class="btn" id="pa_nova">+ Nova proposta</button></div>
+</div>
+<div class="mkt-filtros" data-perm="acao.proposta_criar">
+<div><label>Continuar aqui uma proposta do Bling</label><input id="pa_abrir_n" inputmode="numeric" placeholder="nº da proposta no Bling"></div>
+<div><button class="btn btn2" id="pa_abrir">Abrir</button></div>
+</div>
+<div id="pa_out"></div>
+</div>
+<div id="pa_ed" class="card hide">
+<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn btn2" id="pa_voltar">← Voltar</button><h2 id="pa_tit" style="margin:0"></h2><span id="pa_sit"></span></div>
+<div id="pa_alerta"></div>
+<div class="mkt-filtros">
+<div style="flex:2;min-width:260px;position:relative"><label>Cliente (contato do Bling)</label><input id="pa_cli" placeholder="nome, CPF/CNPJ ou código – Enter para buscar" autocomplete="off"><div id="pa_cli_res" class="pa-res hide"></div><div class="small" id="pa_cli_sel"></div></div>
+<div><label>Data</label><input type="date" id="pa_data"></div>
+<div><label>Aos cuidados de</label><input id="pa_aos" maxlength="200"></div>
+</div>
+<h3>Itens</h3>
+<table class="pa-itens"><thead><tr><th>Código</th><th>Descrição</th><th>Un</th><th class="num">Qtd</th><th class="num">Valor unit.</th><th class="num">Desconto</th><th class="num">Total</th><th></th></tr></thead><tbody id="pa_itens"></tbody></table>
+<div style="position:relative;max-width:520px;margin-top:8px"><input id="pa_prod" placeholder="+ adicionar produto: código ou nome (produtos importados do Bling)" autocomplete="off"><div id="pa_prod_res" class="pa-res hide"></div></div>
+<h3>Frete e valores</h3>
+<div class="mkt-filtros">
+<div><label>Usar frete da cotação nº</label><input id="pa_cot" inputmode="numeric" style="width:110px"> <button class="btn btn2" id="pa_cot_go">Buscar</button></div>
+<div><label>Transportadora</label><input id="pa_transp"></div>
+<div><label>Cód. transportador no Bling</label><input id="pa_transp_id" inputmode="numeric" style="width:130px"></div>
+<div><label>Frete (R$)</label><input id="pa_frete" inputmode="decimal" style="width:110px"></div>
+<div><label>Desconto (R$)</label><input id="pa_desc" inputmode="decimal" style="width:110px"></div>
+</div>
+<div id="pa_tot" class="pa-tot"></div>
+<div class="row2">
+<div><label>Observações (saem na proposta)</label><textarea id="pa_obs" rows="4"></textarea></div>
+<div><label>Observação interna</label><textarea id="pa_obsi" rows="4"></textarea></div>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+<button class="btn" id="pa_salvar">Salvar aqui</button>
+<button class="btn" id="pa_enviar" data-perm="acao.proposta_criar">Salvar e enviar ao Bling</button>
+<button class="btn btn2 hide" id="pa_trazer" data-perm="acao.proposta_criar">Trazer a versão do Bling</button>
+<button class="btn btn2 hide" id="pa_excluir">Excluir rascunho</button>
+<span class="small" id="pa_status"></span>
+</div>
+<div id="pa_previa"></div>
+</div>
+</section>
 <section id="cadeia" class="hide">
 <div class="card">
 <h2>Negócios: proposta → pedido → nota fiscal</h2>
