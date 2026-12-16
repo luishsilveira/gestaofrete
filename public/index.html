@@ -228,8 +228,8 @@
 <div id="pa_ed" class="card hide">
 <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn btn2" id="pa_voltar">← Voltar</button><h2 id="pa_tit" style="margin:0"></h2><span id="pa_sit"></span></div>
 <div id="pa_alerta"></div><div id="pa_ped_info"></div>
-<div class="mkt-filtros">
-<div style="flex:2;min-width:260px;position:relative"><label>Cliente (contato do Bling)</label><input id="pa_cli" placeholder="nome, CPF/CNPJ ou código – Enter para buscar" autocomplete="off"><div id="pa_cli_res" class="pa-res hide"></div><div class="small" id="pa_cli_sel"></div></div>
+<div class="mkt-filtros pa-topo">
+<div style="flex:2;min-width:260px;position:relative"><label>Cliente (contato do Bling)</label><input id="pa_cli" placeholder="nome, CPF/CNPJ ou código – Enter para buscar" autocomplete="off"><div id="pa_cli_res" class="pa-res hide"></div><div class="pa-cli-sel" id="pa_cli_sel"></div></div>
 <div><label>Data</label><input type="date" id="pa_data"></div>
 <div><label>Aos cuidados de</label><input id="pa_aos" maxlength="200"></div>
 </div>
@@ -247,13 +247,13 @@
 <div class="small" id="pa_carga"></div>
 <div id="pa_cot_res"></div>
 <h3>Frete escolhido</h3>
-<div class="mkt-filtros">
-<div style="min-width:280px"><label>Transportadora</label><select id="pa_transp"></select><div class="small" id="pa_transp_info"></div></div>
-<div><label>Prazo</label><input id="pa_prazo" style="width:110px"></div>
-<div><label>Valor original (R$)</label><input id="pa_forig" inputmode="decimal" style="width:120px" title="Valor da transportadora. Se negociou um valor melhor (ex.: por telefone), altere aqui."></div>
-<div><label>Acréscimo (%)</label><input id="pa_pct" inputmode="decimal" style="width:90px;text-align:right"><div class="small" id="pa_pct_info"></div></div>
+<div class="pa-frete">
+<div><label>Transportadora</label><select id="pa_transp"></select><div class="small" id="pa_transp_info"></div></div>
+<div><label>Prazo</label><input id="pa_prazo"></div>
+<div><label>Valor original (R$)</label><input id="pa_forig" inputmode="decimal" title="Valor da transportadora. Se negociou um valor melhor (ex.: por telefone), altere aqui."></div>
+<div><label>Acréscimo (%)</label><input id="pa_pct" inputmode="decimal" style="text-align:right"><div class="small" id="pa_pct_info"></div></div>
 <div><label>Valor cobrado (R$)</label><div id="pa_fcob" class="pa-campo"></div></div>
-<div><label>Desconto (R$)</label><input id="pa_desc" inputmode="decimal" style="width:110px"></div>
+<div><label>Desconto (R$)</label><input id="pa_desc" inputmode="decimal"></div>
 </div>
 <div class="small" id="pa_neg"></div>
 <details id="pa_hist" class="pa-hist"><summary><b>Histórico de cotações desta proposta</b> <span id="pa_hist_n"></span></summary><div id="pa_hist_out"></div></details>
