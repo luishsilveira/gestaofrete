@@ -165,7 +165,10 @@
 </div>
 <div class="row2">
 <div><label>Proposta modelo (para propostas novas)</label><input id="ev_modelo" inputmode="numeric" maxlength="12" placeholder="em branco: a proposta de teste"></div>
-<div class="small" style="align-self:end">Propostas criadas na tela <b>Propostas (feitas aqui)</b> copiam desta proposta do Bling o vendedor, a unidade de negócio, a garantia e a modalidade do frete. No modo de teste, a proposta nova é criada com a marca [TESTE] na observação interna e só propostas criadas aqui podem ser alteradas.</div>
+<div><label>Pedido modelo (para gerar pedidos)</label><input id="ev_pedmodelo" inputmode="numeric" maxlength="12" placeholder="em branco: o pedido de venda direta mais recente"></div>
+</div>
+<div class="row2">
+<div class="small" style="align-self:end">Propostas criadas na tela <b>Propostas (feitas aqui)</b> copiam desta proposta do Bling o vendedor, a unidade de negócio, a garantia e a modalidade do frete. No modo de teste, a proposta nova é criada com a marca [TESTE] na observação interna e só propostas criadas aqui podem ser alteradas. O <b>pedido modelo</b> fornece loja, natureza de operação, categoria e forma/prazo de pagamento do pedido gerado a partir da proposta; no modo de teste, só a proposta de teste ou uma criada aqui com a marca [TESTE] gera pedido.</div>
 </div>
 <button class="btn" id="ev_salvar" data-perm="acao.configuracoes">Salvar</button> <span class="small" id="ev_status"></span>
 </div>
@@ -224,7 +227,7 @@
 </div>
 <div id="pa_ed" class="card hide">
 <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn btn2" id="pa_voltar">← Voltar</button><h2 id="pa_tit" style="margin:0"></h2><span id="pa_sit"></span></div>
-<div id="pa_alerta"></div>
+<div id="pa_alerta"></div><div id="pa_ped_info"></div>
 <div class="mkt-filtros">
 <div style="flex:2;min-width:260px;position:relative"><label>Cliente (contato do Bling)</label><input id="pa_cli" placeholder="nome, CPF/CNPJ ou código – Enter para buscar" autocomplete="off"><div id="pa_cli_res" class="pa-res hide"></div><div class="small" id="pa_cli_sel"></div></div>
 <div><label>Data</label><input type="date" id="pa_data"></div>
@@ -263,6 +266,7 @@
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
 <button class="btn" id="pa_salvar">Salvar aqui</button>
 <button class="btn" id="pa_enviar" data-perm="acao.proposta_criar">Salvar e enviar ao Bling</button>
+<button class="btn hide" id="pa_pedido" data-perm="acao.pedido_gerar">Gerar pedido no Bling</button>
 <button class="btn btn2 hide" id="pa_trazer" data-perm="acao.proposta_criar">Trazer a versão do Bling</button>
 <button class="btn btn2 hide" id="pa_excluir">Excluir rascunho</button>
 <span class="small" id="pa_status"></span>

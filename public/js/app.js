@@ -423,8 +423,8 @@ async function listarPropostas(){
   PA_LISTA=r.propostas||[];
   if(!PA_LISTA.length){ $('pa_out').innerHTML='<div class="small">Nenhuma proposta. Clique em <b>+ Nova proposta</b>.</div>'; return; }
   const alt=PA_LISTA.filter(p=>p.estado==='alterada_bling').length;
-  $('pa_out').innerHTML=(alt?`<p class="aviso">${alt} proposta(s) alterada(s) no Bling depois do último envio.</p>`:'')+`<div class="tbl-wrap"><table id="pa_tab"><tr><th>Nº aqui</th><th>Nº no Bling</th><th>Data</th><th>Cliente</th><th>Transportadora</th><th class="n">Frete original</th><th class="n">Frete cobrado</th><th class="n">Total (sem impostos)</th><th class="n">Total no Bling</th><th>Situação</th><th>Atualizada</th></tr>
-  ${PA_LISTA.map((p,i)=>`<tr class="lin" data-i="${i}"><td>${p.id}</td><td>${p.bling_numero?'<b>'+esc(p.bling_numero)+'</b>':'—'}</td><td>${dataBR(p.data)}</td><td>${esc(p.cliente||'—')}</td>
+  $('pa_out').innerHTML=(alt?`<p class="aviso">${alt} proposta(s) alterada(s) no Bling depois do último envio.</p>`:'')+`<div class="tbl-wrap"><table id="pa_tab"><tr><th>Nº aqui</th><th>Nº no Bling</th><th>Pedido</th><th>Data</th><th>Cliente</th><th>Transportadora</th><th class="n">Frete original</th><th class="n">Frete cobrado</th><th class="n">Total (sem impostos)</th><th class="n">Total no Bling</th><th>Situação</th><th>Atualizada</th></tr>
+  ${PA_LISTA.map((p,i)=>`<tr class="lin" data-i="${i}"><td>${p.id}</td><td>${p.bling_numero?'<b>'+esc(p.bling_numero)+'</b>':'—'}</td><td>${p.pedido_numero?'<b>'+esc(p.pedido_numero)+'</b>':'—'}</td><td>${dataBR(p.data)}</td><td>${esc(p.cliente||'—')}</td>
    <td>${esc(p.transportadora||'—')}</td><td class="n">${p.frete_original!=null?brl(+p.frete_original):'—'}${p.frete_cotado!=null&&Math.abs(p.frete_original-p.frete_cotado)>0.005?'<div class="small">negociado</div>':''}</td><td class="n">${brl(+p.frete||0)}</td>
    <td class="n">${brl(p.total)}</td><td class="n">${p.bling_total!=null?brl(+p.bling_total):'—'}</td><td>${paSit(p)}${p.campos&&p.campos.length?`<div class="small">${esc(p.campos.join(', '))}</div>`:''}</td>
    <td class="small">${dataBR(p.atualizado_em)} · ${esc(p.atualizado_por||'')}</td></tr>`).join('')}</table></div>`;
@@ -454,7 +454,11 @@ function preencherEditor(){
   $('pa_transp').value=p.transportadora||''; $('pa_transp_id').value=p.transportador_id||''; $('pa_prazo').value=p.prazo||'';
   $('pa_forig').value=n2(p.frete_original!=null?p.frete_original:p.frete); $('pa_desc').value=n2(p.desconto);
   $('pa_obs').value=p.observacoes||''; $('pa_obsi').value=p.observacao_interna||'';
-  $('pa_trazer').classList.toggle('hide',!p.bling_id); $('pa_excluir').classList.toggle('hide',!p.id||!!p.bling_id);
+  const temPed=!!p.pedido_id;
+  $('pa_trazer').classList.toggle('hide',!p.bling_id||temPed); $('pa_excluir').classList.toggle('hide',!p.id||!!p.bling_id);
+  $('pa_pedido').classList.toggle('hide',!p.bling_id||temPed);
+  ['pa_salvar','pa_enviar','pa_cotar'].forEach(i=>$(i).classList.toggle('hide',temPed));
+  $('pa_ped_info').innerHTML=temPed?`<div class="card ok-txt" style="margin:8px 0">Esta proposta virou o <b>pedido nº ${esc(p.pedido_numero||p.pedido_id)}</b> no Bling${p.pedido_total!=null?' · total '+brl(+p.pedido_total):''} · gerado por ${esc(p.pedido_por||'')} em ${horaBR(p.pedido_em)}. A proposta não pode mais ser alterada aqui.</div>`:'';
   $('pa_enviar').textContent=p.bling_id?'Salvar e atualizar no Bling':'Salvar e criar no Bling';
   $('pa_hist').classList.toggle('hide',!p.id); $('pa_hist_n').textContent=p.n_cotacoes?`(${p.n_cotacoes})`:'';
   if(!PA_COT) $('pa_cot_res').innerHTML='';
@@ -605,6 +609,27 @@ async function enviarPA(){
     catch(e){ $('pa_conf').disabled=false; $('pa_status').innerHTML=`<span class="aviso">${esc(e.message)}</span>`; }
   };
 }
+async function gerarPedidoPA(){
+  $('pa_previa').innerHTML='<div class="small">Preparando o pedido…</div>';
+  let pv; try{ pv=await api(`/api/propostas-app/${PA.id}/pedidoprevia`); }catch(e){ $('pa_previa').innerHTML=`<div class="aviso">${esc(e.message)}</div>`; return; }
+  const r=pv.resumo, av=pv.avisos.map(a=>`<li>${esc(a)}</li>`).join('');
+  $('pa_previa').innerHTML=`<div class="card" style="margin-top:12px"><b>Gerar pedido de venda no Bling a partir da proposta nº ${esc(pv.proposta.numero)}</b>
+    <div class="small">Cliente ${esc(pv.proposta.cliente||'')} · total da proposta ${pv.proposta.total!=null?brl(+pv.proposta.total):'—'}${r?` · ${r.itens} item(ns) · frete ${brl(+r.frete)}`:''}</div>
+    ${r?`<div class="small">${r.parcelas.length?`Pagamento: ${r.parcelas.map(x=>`${brl(+x.valor)} em ${dataBR(x.dataVencimento)}`).join(', ')} (forma e prazo do pedido modelo nº ${esc(pv.modelo.numero)})`:'Sem parcelas: complete a forma de pagamento no Bling.'}</div>
+      <div class="small">Observações internas do pedido: <i>${esc(r.observacoesInternas).replace(/\n/g,' · ')}</i></div>`:''}
+    ${av?`<ul class="small">${av}</ul>`:''}${pv.bloqueio?`<div class="aviso">${esc(pv.bloqueio)}</div>`:`<div style="margin-top:8px"><button class="btn" id="pa_pconf">Confirmar e gerar pedido</button> <button class="btn btn2" id="pa_pcanc">Cancelar</button></div>`}</div>`;
+  if(pv.bloqueio) return;
+  $('pa_pcanc').onclick=()=>$('pa_previa').innerHTML='';
+  $('pa_pconf').onclick=async()=>{
+    $('pa_pconf').disabled=true; $('pa_status').textContent='Gerando o pedido no Bling…';
+    try{ const x=await api(`/api/propostas-app/${PA.id}/pedido`,jsonPost()); PA=x.proposta; preencherEditor();
+      $('pa_previa').innerHTML=x.ok?`<div class="card ok-txt" style="margin-top:12px">Pedido nº ${esc(x.pedido.numero||'')} criado no Bling${x.pedido.total!=null?' · total '+brl(+x.pedido.total):''}.</div>`
+        :`<div class="aviso" style="margin-top:12px">Pedido nº ${esc(x.pedido.numero||'')} criado, mas diferente da proposta (total da proposta ${brl(+x.conferencia.total_proposta||0)}, do pedido ${brl(+x.conferencia.total_pedido||0)}). Confira no Bling.</div>`;
+      $('pa_status').textContent=''; }
+    catch(e){ $('pa_pconf').disabled=false; $('pa_status').innerHTML=`<span class="aviso">${esc(e.message)}</span>`; }
+  };
+}
+$('pa_pedido').onclick=gerarPedidoPA;
 // buscas com lista de resultados
 function caixaBusca(inp,res,buscar,desenhar,escolher){
   let ult=null;
@@ -1327,7 +1352,7 @@ async function carregarCadastroTransp(){
     desenharCadastroTransp();
     $('tr_status').textContent='';
     carregarAcrescimo();
-    if(ev){ $('ev_modo').value=ev.modo; $('ev_teste').value=ev.numero_teste||''; $('ev_modelo').value=ev.modelo_numero||''; }
+    if(ev){ $('ev_modo').value=ev.modo; $('ev_teste').value=ev.numero_teste||''; $('ev_modelo').value=ev.modelo_numero||''; $('ev_pedmodelo').value=ev.pedido_modelo_numero||''; }
   }catch(e){ $('tr_status').innerHTML='<span class="err">'+esc(e.message)+'</span>'; }
 }
 function desenharCadastroTransp(){
@@ -1365,8 +1390,8 @@ $('tr_salvar').onclick=async()=>{
 };
 $('ev_salvar').onclick=async()=>{
   $('ev_status').className='small'; $('ev_status').textContent='Salvando…';
-  try{ const c=await api('/api/bling/envio-config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({modo:$('ev_modo').value,numero_teste:$('ev_teste').value,modelo_numero:$('ev_modelo').value})});
-    $('ev_modo').value=c.modo; $('ev_teste').value=c.numero_teste; $('ev_modelo').value=c.modelo_numero||''; $('ev_status').className='small ok'; $('ev_status').textContent='Salvo.'; }
+  try{ const c=await api('/api/bling/envio-config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({modo:$('ev_modo').value,numero_teste:$('ev_teste').value,modelo_numero:$('ev_modelo').value,pedido_modelo_numero:$('ev_pedmodelo').value})});
+    $('ev_modo').value=c.modo; $('ev_teste').value=c.numero_teste; $('ev_modelo').value=c.modelo_numero||''; $('ev_pedmodelo').value=c.pedido_modelo_numero||''; $('ev_status').className='small ok'; $('ev_status').textContent='Salvo.'; }
   catch(e){ $('ev_status').className='small err'; $('ev_status').textContent=e.message; }
 };
 

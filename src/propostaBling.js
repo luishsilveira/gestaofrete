@@ -66,9 +66,10 @@ export async function salvarConfigEnvio(db, c, usuario) {
   const modo = ['desligado', 'teste', 'ligado'].includes(c.modo) ? c.modo : 'teste';
   const numero_teste = String(c.numero_teste || '').replace(/\D/g, '') || MODO_PADRAO.numero_teste;
   const modelo_numero = String(c.modelo_numero || '').replace(/\D/g, '');
+  const pedido_modelo_numero = String(c.pedido_modelo_numero || '').replace(/\D/g, '');
   await db.query(`INSERT INTO app_config (chave, valor, atualizado_por) VALUES ('envio_proposta', $1, $2)
                   ON CONFLICT (chave) DO UPDATE SET valor = $1, atualizado_em = now(), atualizado_por = $2`,
-  [JSON.stringify({ modo, numero_teste, modelo_numero }), usuario]);
+  [JSON.stringify({ modo, numero_teste, modelo_numero, pedido_modelo_numero }), usuario]);
   return configEnvio(db);
 }
 
@@ -202,7 +203,10 @@ export async function blingEscrever(token, metodo, caminho, corpo, fetchImpl = f
   try { j = await r.json(); } catch { /* 204 sem corpo */ }
   if (r.ok) return j;
   if (r.status === 401) throw new BlingErro('O Bling recusou o acesso. Conecte de novo ao Bling.', 409, 'desconectado');
-  if (r.status === 403) throw new BlingErro('O aplicativo do Bling não tem permissão para criar ou alterar propostas comerciais. Libere a edição de Propostas Comerciais no aplicativo do Bling e clique em "Reconectar ao Bling".', 403, 'permissao');
+  if (r.status === 403) {
+    const doc = /pedido/.test(oque) ? 'Pedidos de Venda' : 'Propostas Comerciais';
+    throw new BlingErro(`O aplicativo do Bling não tem permissão para gravar ${doc}. Libere a edição de ${doc} no aplicativo do Bling (central de extensões → seu aplicativo → escopos) e clique em "Reconectar ao Bling".`, 403, 'permissao');
+  }
   const e = (j && j.error) || {};
   const campos = (Array.isArray(e.fields) ? e.fields : []).map((f) => [f.element, f.msg].filter(Boolean).join(': ')).filter(Boolean);
   throw new BlingErro(`O Bling recusou ${oque}${e.description || e.message ? ': ' + (e.description || e.message) : ''}${campos.length ? ' — ' + campos.join('; ') : ''} (HTTP ${r.status}).`, 400, 'recusado');

@@ -14,6 +14,7 @@ import { SCHEMA_PROPOSTA, configEnvio, salvarConfigEnvio, listarCadastro, salvar
 import { rastrear, listaCadeia } from './cadeia.js';
 import * as PA from './propostaApp.js';
 import * as AC from './acrescimo.js';
+import * as PED from './pedidoApp.js';
 import { SCHEMA_DOCS, buscarPedido, buscarProposta, buscarNota, completarProdutos, gravarPedidos, gravarPropostas, gravarNotas, sincronizarTudo } from './sync.js';
 
 const SCHEMA = `
@@ -128,6 +129,7 @@ async function comBanco(env, ctx, fn) {
       await client.query(SCHEMA_PROPOSTA);
       await client.query(AC.SCHEMA_ACRESCIMO);
       await client.query(PA.SCHEMA_PROPOSTA_APP);
+      await client.query(PED.SCHEMA_PEDIDO_APP);
       await prepararAcesso(client);
       esquemaPronto = true;
     }
@@ -710,6 +712,8 @@ export default {
         if (m && !m[2] && request.method === 'DELETE') return json(await comBanco(env, ctx, (db) => PA.excluirRascunho(db, +m[1])));
         if (m && m[2] === 'previa') return json(await comBanco(env, ctx, (db) => PA.previa(env, db, +m[1])));
         if (m && m[2] === 'enviar' && request.method === 'POST') return json(await comBanco(env, ctx, (db) => PA.enviar(env, db, +m[1], usuario)));
+        if (m && m[2] === 'pedidoprevia') return json(await comBanco(env, ctx, (db) => PED.previaPedido(env, db, +m[1])));
+        if (m && m[2] === 'pedido' && request.method === 'POST') return json(await comBanco(env, ctx, (db) => PED.gerarPedido(env, db, +m[1], usuario)));
         if (m && m[2] === 'trazer' && request.method === 'POST') return json(await comBanco(env, ctx, (db) => PA.trazerDoBling(env, db, +m[1], usuario)));
         return json({ erro: 'Rota não encontrada.' }, 404);
       }

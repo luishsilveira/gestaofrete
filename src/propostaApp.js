@@ -234,6 +234,7 @@ export async function salvar(db, b, usuario) {
   const id0 = idOuNull(b.id);
   const ant = id0 ? (await db.query('SELECT * FROM propostas_app WHERE id = $1', [id0])).rows[0] : null;
   if (id0 && !ant) throw erro('Proposta não encontrada.', 404);
+  if (ant && ant.pedido_id) throw erro(`Esta proposta já virou o pedido nº ${ant.pedido_numero || ant.pedido_id} no Bling e não pode mais ser alterada aqui.`, 409);
   const d = {
     data: /^\d{4}-\d{2}-\d{2}$/.test(String(b.data || '')) ? b.data : hojeSP(),
     contato_id: idOuNull(b.contato_id), cliente: txt(b.cliente, 200) || null, documento: txt(b.documento, 30) || null,
@@ -379,6 +380,7 @@ export async function previa(env, db, id, fetchImpl = fetch) {
   const p = await obter(db, id);
   const cfg = await configEnvio(db);
   const avisos = [];
+  if (p.pedido_id) throw erro(`Esta proposta já virou o pedido nº ${p.pedido_numero || p.pedido_id} no Bling e não pode mais ser alterada.`, 409);
   if (!p.contato_id) avisos.push('Escolha o cliente (contato do Bling).');
   if (!p.itens.length) avisos.push('Inclua ao menos um item.');
   if (p.itens.some((i) => !i.produto_id)) avisos.push('Há item sem produto do Bling: ele vai como texto livre (o Bling pode recusar).');

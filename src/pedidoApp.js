@@ -1,0 +1,169 @@
+// Gerar o pedido de venda no Bling a partir de uma proposta feita aqui (15/12/2026).
+//
+// A fonte é a proposta como está no Bling (itens com IPI, total, frete, transportador, observações): por isso a
+// proposta precisa estar enviada e sem alterações pendentes aqui. Campos da empresa que a proposta não tem
+// (loja, natureza de operação, categoria, forma de pagamento) vêm de um "pedido modelo" do Bling
+// (Configurações → Envio para o Bling; em branco, o pedido de venda direta mais recente importado).
+// O pedido leva "Proposta comercial nº X" nas observações internas e o par proposta + pedido fica gravado aqui:
+// a tela Proposta → Pedido → Nota passa a mostrar a ligação como "confirmada".
+// Modo do envio: desligado bloqueia; teste só gera pedido de proposta de teste (marca [TESTE]); ligado gera.
+import { tokenValido, blingGet } from './bling.js';
+import { configEnvio, lerPropostaBling, blingEscrever } from './propostaBling.js';
+import { obter } from './propostaApp.js';
+
+export const SCHEMA_PEDIDO_APP = `
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS pedido_id BIGINT;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS pedido_numero TEXT;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS pedido_total NUMERIC(14,2);
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS pedido_em TIMESTAMPTZ;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS pedido_por TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS propostas_app_pedido_idx ON propostas_app (pedido_id) WHERE pedido_id IS NOT NULL;
+`;
+
+const r2 = (v) => Math.round(((+v || 0) + Number.EPSILON) * 100) / 100;
+const erro = (msg, status = 400) => Object.assign(new Error(msg), { status });
+const hojeSP = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+const somaDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const MARCA_TESTE = '[TESTE Gestão de Frete — pode excluir]';
+const idDe = (x) => (x && typeof x === 'object' ? +x.id || null : +x || null);
+const valorDe = (d) => (d && typeof d === 'object' ? +d.valor || 0 : +d || 0);
+const chaveTr = (tr) => (tr && 'transportador' in tr && !('contato' in tr) ? 'transportador' : 'contato');
+export const marcaProposta = (numero) => `Proposta comercial nº ${numero} (Gestão de Frete)`;
+
+// Pedido modelo: o configurado, ou o pedido de venda direta mais recente importado.
+async function pedidoModelo(db, token, cfg, fetchImpl) {
+  const n = String(cfg.pedido_modelo_numero || '').trim();
+  const r = n
+    ? await db.query('SELECT id FROM pedidos_bling WHERE numero = $1 ORDER BY id DESC LIMIT 1', [n])
+    : await db.query(`SELECT id FROM pedidos_bling WHERE COALESCE(canal, 'Venda direta') = 'Venda direta' ORDER BY data DESC NULLS LAST, id DESC LIMIT 1`);
+  if (!r.rows.length) throw erro(n ? `O pedido modelo nº ${n} não foi importado do Bling.` : 'Nenhum pedido de venda direta importado do Bling para servir de modelo. Informe o pedido modelo em Configurações → Envio para o Bling.', 409);
+  const j = await blingGet(token, `/pedidos/vendas/${r.rows[0].id}`, fetchImpl);
+  if (!j || !j.data) throw erro('Não foi possível ler o pedido modelo no Bling.', 502);
+  return j.data;
+}
+
+// Monta o corpo do POST /pedidos/vendas a partir da proposta do Bling e do pedido modelo.
+export function corpoPedido(prop, modelo, { data = hojeSP(), teste = false } = {}) {
+  const c = {};
+  for (const k of ['loja', 'naturezaOperacao', 'categoria', 'unidadeNegocio']) if (modelo && modelo[k] != null && idDe(modelo[k])) c[k] = { id: idDe(modelo[k]) };
+  const vend = idDe(prop.vendedor) || idDe(modelo && modelo.vendedor);
+  if (vend) c.vendedor = { id: vend };
+  c.data = data;
+  c.contato = { id: idDe(prop.contato) };
+  const mi = modelo && Array.isArray(modelo.itens) ? modelo.itens[0] : null;
+  const formaDesc = (d, v) => (d && typeof d === 'object' ? { valor: r2(v), unidade: 'REAL' } : r2(v));
+  c.itens = (prop.itens || []).map((i) => {
+    const o = {};
+    if (idDe(i.produto)) o.produto = { id: idDe(i.produto) };
+    for (const k of ['codigo', 'descricao', 'unidade', 'aliquotaIPI', 'descricaoDetalhada']) if (i[k] != null && i[k] !== '') o[k] = i[k];
+    o.quantidade = +i.quantidade;
+    o.valor = +i.valor;
+    const d = valorDe(i.desconto);
+    if (d) o.desconto = mi && 'desconto' in mi ? (typeof mi.desconto === 'object' ? { valor: r2(d), unidade: 'REAL' } : r2(d)) : r2(d);
+    return o;
+  });
+  const dg = valorDe(prop.desconto);
+  if (dg) c.desconto = formaDesc(modelo && modelo.desconto, dg);
+  const tp = prop.transporte || {}, tm = (modelo && modelo.transporte) || {};
+  c.transporte = {};
+  const fpc = tp.fretePorConta ?? tm.fretePorConta;
+  if (fpc != null) c.transporte.fretePorConta = fpc;
+  c.transporte.frete = r2(tp.frete);
+  const tid = idDe(tp[chaveTr(tp)]);
+  if (tid) c.transporte[chaveTr(tm)] = { id: tid };
+  if (tp.quantidadeVolumes) c.transporte.quantidadeVolumes = tp.quantidadeVolumes;
+  if (tp.pesoBruto) c.transporte.pesoBruto = tp.pesoBruto;
+  if (tp.prazoEntrega) c.transporte.prazoEntrega = tp.prazoEntrega;
+  c.observacoes = String(prop.observacoes || '');
+  const marca = marcaProposta(prop.numero);
+  c.observacoesInternas = [teste ? MARCA_TESTE : null, String(prop.observacaoInterna || '').replace(MARCA_TESTE, '').trim() || null, marca].filter(Boolean).join('\n');
+  // uma parcela com o total da proposta, na forma de pagamento e no prazo do pedido modelo
+  const pm = modelo && Array.isArray(modelo.parcelas) && modelo.parcelas[0];
+  if (pm && +prop.total > 0) {
+    const dias = pm.dataVencimento && modelo.data ? Math.max(0, Math.round((Date.parse(pm.dataVencimento) - Date.parse(modelo.data)) / 864e5)) : 0;
+    const par = { dataVencimento: somaDias(data, dias), valor: r2(prop.total) };
+    if (idDe(pm.formaPagamento)) par.formaPagamento = { id: idDe(pm.formaPagamento) };
+    c.parcelas = [par];
+  }
+  return c;
+}
+
+function conferirModo(cfg, p, prop) {
+  if (cfg.modo === 'desligado') throw erro('O envio para o Bling está desligado (Configurações → Envio para o Bling).', 409);
+  const ehTeste = String(prop.observacaoInterna || '').startsWith(MARCA_TESTE) || String(prop.numero) === String(cfg.numero_teste);
+  if (cfg.modo === 'teste' && !ehTeste) throw erro('Modo de teste: só a proposta de teste (ou uma criada aqui com a marca [TESTE]) pode gerar pedido. O administrador libera em Configurações → Envio para o Bling.', 409);
+  return ehTeste && cfg.modo === 'teste';
+}
+
+async function preparar(env, db, id, fetchImpl) {
+  const p = await obter(db, id);
+  if (p.pedido_id) throw erro(`Esta proposta já gerou o pedido nº ${p.pedido_numero} no Bling.`, 409);
+  if (!p.bling_id) throw erro('Envie a proposta ao Bling antes de gerar o pedido.', 409);
+  if (p.estado === 'alterada_aqui') throw erro('A proposta tem alterações aqui que não foram enviadas ao Bling. Envie (ou traga a versão do Bling) antes de gerar o pedido.', 409);
+  const token = await tokenValido(env, db, fetchImpl);
+  const prop = await lerPropostaBling(token, p.bling_id, fetchImpl);
+  const cfg = await configEnvio(db);
+  const avisos = [];
+  if (p.estado === 'alterada_bling') avisos.push('A proposta foi alterada no Bling: o pedido sai com a versão atual do Bling.');
+  if (!(+prop.transporte?.frete > 0)) avisos.push('A proposta não tem frete.');
+  const sit = String(prop.situacao && typeof prop.situacao === 'object' ? prop.situacao.nome || prop.situacao.id : prop.situacao || '');
+  if (sit && /recus|cancel/i.test(sit)) avisos.push(`A proposta está com a situação "${sit}" no Bling.`);
+  return { p, prop, cfg, token, avisos };
+}
+
+export async function previaPedido(env, db, id, fetchImpl = fetch) {
+  const { p, prop, cfg, token, avisos } = await preparar(env, db, id, fetchImpl);
+  let bloqueio = null, teste = false;
+  try { teste = conferirModo(cfg, p, prop); } catch (e) { bloqueio = e.message; }
+  let corpo = null, modelo = null;
+  if (!bloqueio) {
+    try { modelo = await pedidoModelo(db, token, cfg, fetchImpl); corpo = corpoPedido(prop, modelo, { teste }); }
+    catch (e) { bloqueio = e.message; }
+  }
+  if (corpo && !corpo.parcelas) avisos.push('O pedido modelo não tem parcelas: o pedido sai sem forma de pagamento (complete no Bling).');
+  return {
+    proposta: { id: p.id, bling_id: p.bling_id, numero: String(prop.numero ?? p.bling_numero), cliente: (prop.contato && prop.contato.nome) || p.cliente, total: prop.total ?? null },
+    modelo: modelo ? { id: modelo.id, numero: String(modelo.numero ?? '') } : null,
+    resumo: corpo ? { itens: corpo.itens.length, frete: corpo.transporte.frete, parcelas: corpo.parcelas || [], observacoesInternas: corpo.observacoesInternas, teste } : null,
+    avisos, bloqueio, modo: cfg,
+  };
+}
+
+export async function gerarPedido(env, db, id, usuario, fetchImpl = fetch) {
+  const { p, prop, cfg, token } = await preparar(env, db, id, fetchImpl);
+  const teste = conferirModo(cfg, p, prop);
+  const modelo = await pedidoModelo(db, token, cfg, fetchImpl);
+  const corpo = corpoPedido(prop, modelo, { teste });
+  const reg = (ok, msg, pedidoNum, conf) => db.query(
+    `INSERT INTO bling_envios (usuario, proposta_id, proposta_numero, transportadora, valor_enviado, observacao, ok, erro, conferencia)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [usuario, p.bling_id, String(prop.numero ?? p.bling_numero), p.transportadora, corpo.transporte.frete,
+      `Geração do pedido${pedidoNum ? ' nº ' + pedidoNum : ''} a partir da proposta nº ${p.id} do Gestão de Frete`, ok, msg, conf ? JSON.stringify(conf) : null]).catch(() => null);
+  // trava contra clique duplo: reserva a proposta antes de chamar o Bling
+  const trava = await db.query(`UPDATE propostas_app SET pedido_em = now(), pedido_por = $2 WHERE id = $1 AND pedido_id IS NULL
+                                   AND (pedido_em IS NULL OR pedido_em < now() - interval '2 minutes') RETURNING id`, [id, usuario]);
+  if (!trava.rows.length) throw erro('O pedido desta proposta já está sendo gerado. Aguarde e atualize a tela.', 409);
+  let pedidoId;
+  try {
+    const j = await blingEscrever(token, 'POST', '/pedidos/vendas', corpo, fetchImpl, 'a criação do pedido');
+    pedidoId = idDe(j && j.data);
+    if (!pedidoId) throw erro('O Bling não devolveu o código do pedido criado.', 502);
+  } catch (e) {
+    await db.query('UPDATE propostas_app SET pedido_em = NULL, pedido_por = NULL WHERE id = $1', [id]);
+    await reg(false, e.message, null, null);
+    throw e;
+  }
+  const lido = await blingGet(token, `/pedidos/vendas/${pedidoId}`, fetchImpl).catch(() => null);
+  const ped = (lido && lido.data) || { id: pedidoId };
+  const conf = {
+    itens: Array.isArray(ped.itens) ? ped.itens.length === corpo.itens.length : null,
+    frete: ped.transporte ? Math.abs((+ped.transporte.frete || 0) - corpo.transporte.frete) < 0.005 : null,
+    total_proposta: prop.total ?? null, total_pedido: ped.total ?? null,
+  };
+  conf.total = conf.total_proposta != null && conf.total_pedido != null ? Math.abs(conf.total_pedido - conf.total_proposta) < 0.02 : null;
+  const ok = conf.itens !== false && conf.frete !== false && conf.total !== false;
+  await db.query('UPDATE propostas_app SET pedido_id = $2, pedido_numero = $3, pedido_total = $4, pedido_em = now(), pedido_por = $5 WHERE id = $1',
+    [id, pedidoId, ped.numero != null ? String(ped.numero) : null, ped.total != null ? r2(ped.total) : null, usuario]);
+  await reg(ok, ok ? null : 'Pedido criado, mas diferente da proposta (ver conferência).', ped.numero, conf);
+  return { ok, conferencia: conf, pedido: { id: pedidoId, numero: ped.numero != null ? String(ped.numero) : null, total: ped.total ?? null }, proposta: await obter(db, id) };
+}

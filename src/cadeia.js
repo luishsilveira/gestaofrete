@@ -100,6 +100,7 @@ const dataOk = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : null);
 // Lista de negócios: cada proposta com o pedido e a nota a que deu origem.
 //  - pedido ↔ nota: vínculo do próprio Bling (pedido.notaFiscal.id);
 //  - proposta ↔ pedido: o Bling não informa; "confirmada" quando o pedido cita o nº da proposta nas observações,
+//    (ou quando o pedido foi gerado pela tela Propostas — par gravado em propostas_app),
 //    "provável" quando é do mesmo cliente (CPF/CNPJ), com o mesmo valor de produtos e criado em até 30 dias depois.
 export async function listaCadeia(db, f = {}) {
   const w = [], par = [];
@@ -116,12 +117,13 @@ export async function listaCadeia(db, f = {}) {
            nf.id AS n_id, nf.numero AS n_numero, nf.serie AS n_serie, nf.data_emissao AS n_data, nf.situacao AS n_sit, nf.valor_nota AS n_valor, nf.valor_frete AS n_frete, nf.dados AS n_dados
       FROM propostas_bling p
       LEFT JOIN LATERAL (
-        SELECT x.*, (COALESCE(x.dados->>'observacoes','') || ' ' || COALESCE(x.dados->>'observacoesInternas','')) ~ ('(^|\\D)' || ltrim(p.numero, '0') || '(\\D|$)') AS exato
+        SELECT x.*, x.id IS NOT DISTINCT FROM (SELECT a.pedido_id FROM propostas_app a WHERE a.bling_id = p.id) OR (COALESCE(x.dados->>'observacoes','') || ' ' || COALESCE(x.dados->>'observacoesInternas','')) ~ ('(^|\\D)' || ltrim(p.numero, '0') || '(\\D|$)') AS exato
           FROM pedidos_bling x
-         WHERE (COALESCE(x.dados->>'observacoes','') || ' ' || COALESCE(x.dados->>'observacoesInternas','')) ~ ('(^|\\D)' || ltrim(p.numero, '0') || '(\\D|$)')
+         WHERE x.id = (SELECT a.pedido_id FROM propostas_app a WHERE a.bling_id = p.id)
+            OR (COALESCE(x.dados->>'observacoes','') || ' ' || COALESCE(x.dados->>'observacoesInternas','')) ~ ('(^|\\D)' || ltrim(p.numero, '0') || '(\\D|$)')
             OR (p.documento IS NOT NULL AND regexp_replace(COALESCE(x.documento,''), '\\D', '', 'g') = regexp_replace(p.documento, '\\D', '', 'g')
                 AND x.valor_produtos = p.valor_produtos AND x.data BETWEEN p.data AND p.data + 30)
-         ORDER BY (COALESCE(x.dados->>'observacoes','') || ' ' || COALESCE(x.dados->>'observacoesInternas','')) ~ ('(^|\\D)' || ltrim(p.numero, '0') || '(\\D|$)') DESC, x.data, x.id
+         ORDER BY x.id IS NOT DISTINCT FROM (SELECT a.pedido_id FROM propostas_app a WHERE a.bling_id = p.id) DESC, (COALESCE(x.dados->>'observacoes','') || ' ' || COALESCE(x.dados->>'observacoesInternas','')) ~ ('(^|\\D)' || ltrim(p.numero, '0') || '(\\D|$)') DESC, x.data, x.id
          LIMIT 1) v ON true
       LEFT JOIN bling_situacoes vs ON vs.id = v.situacao_id
       LEFT JOIN notas_bling nf ON nf.id = v.nota_fiscal_id

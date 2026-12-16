@@ -242,3 +242,11 @@ Depois abra http://localhost:8000
 - Substitui o acréscimo por transportadora. Vale sempre o **percentual padrão**; clientes da relação "Clientes com percentual diferenciado" usam o percentual deles, inclusive 0% (cobrado = original).
 - Enquanto o padrão não for gravado, usa o acréscimo mais comum do cadastro antigo por transportadora.
 - Vale para a tela Propostas e para o envio da cotação para a proposta no Bling. Código em `src/acrescimo.js`.
+
+### Gerar pedido a partir da proposta (15/12/2026)
+- Botão **Gerar pedido no Bling** na proposta já enviada e sem alterações pendentes: POST `/pedidos/vendas` com os dados da proposta como está no Bling (cliente, itens com IPI, desconto, frete, transportador, observações).
+- Loja, natureza de operação, categoria e forma/prazo de pagamento vêm do **pedido modelo** (Configurações → Envio para o Bling; em branco, o pedido de venda direta mais recente). Uma parcela com o total da proposta.
+- Observações internas do pedido: "Proposta comercial nº X (Gestão de Frete)". O par proposta + pedido fica em `propostas_app` e a tela Proposta → Pedido → Nota mostra a ligação como **confirmada**.
+- Depois do pedido, a proposta não pode mais ser alterada aqui; não gera dois pedidos para a mesma proposta (trava contra clique duplo).
+- Modo de teste: só a proposta de teste ou uma criada aqui com a marca [TESTE] gera pedido (o pedido também leva a marca). Permissão `acao.pedido_gerar`. Código em `src/pedidoApp.js`.
+- O aplicativo do Bling precisa do escopo de gravação de Pedidos de Venda.

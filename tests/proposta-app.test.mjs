@@ -40,6 +40,10 @@ const propostas = {
     transporte: { frete: 0 }, itens: [{ id: 9, produto: { id: 500 }, codigo: 'X', quantidade: 5, valor: 100 }], observacoes: '', observacaoInterna: '' },
 };
 let proximo = 400; const chamadas = [];
+let proximoPed = 900, recusarPedido = false, totalPedido = null;
+const pedidos = { 800: { id: 800, numero: 4000, data: '2026-12-01', loja: { id: 0 }, naturezaOperacao: { id: 33 }, categoria: { id: 44 }, vendedor: { id: 78 },
+  desconto: { valor: 0, unidade: 'REAL' }, transporte: { fretePorConta: 0, contato: { id: 1 } }, itens: [{ id: 1, produto: { id: 500 }, quantidade: 1, valor: 1, desconto: 0 }],
+  parcelas: [{ dataVencimento: '2026-12-29', valor: 1, formaPagamento: { id: 66 } }], total: 1 } };
 globalThis.fetch = async (url, opt = {}) => {
   const u = String(url).replace(BLING.apiBase, '');
   const R = (s, j) => new Response(j === undefined ? null : JSON.stringify(j), { status: s, headers: { 'content-type': 'application/json' } });
@@ -55,6 +59,12 @@ globalThis.fetch = async (url, opt = {}) => {
     if (opt.method === 'PUT') { const b = JSON.parse(opt.body); chamadas.push({ m: 'PUT', id: +m[1], b }); propostas[m[1]] = structuredClone(b); return R(204); }
     return propostas[m[1]] ? R(200, { data: structuredClone(propostas[m[1]]) }) : R(404, {});
   }
+  if (u === '/pedidos/vendas' && opt.method === 'POST') {
+    const b = JSON.parse(opt.body); chamadas.push({ m: 'POSTPED', b });
+    if (recusarPedido) return R(400, { error: { description: 'Não foi possível salvar o pedido', fields: [{ element: 'parcelas', msg: 'Soma das parcelas difere do total' }] } });
+    const id = ++proximoPed; pedidos[id] = { ...structuredClone(b), id, numero: 5000 + id, total: totalPedido ?? 999 }; return R(201, { data: { id } });
+  }
+  if ((m = u.match(/^\/pedidos\/vendas\/(\d+)$/))) return pedidos[m[1]] ? R(200, { data: structuredClone(pedidos[m[1]]) }) : R(404, {});
   if (u.startsWith('/contatos?')) return R(200, { data: [{ id: 9, nome: 'MAICON BEDIN', numeroDocumento: '111', situacao: 'A' }] });
   return R(404, {});
 };
@@ -189,6 +199,40 @@ r = await api('/api/propostas-app', 'POST', { ...r.j.proposta, frete_original: 1
 r = await api(`/api/propostas-app/${id4}/enviar`, 'POST', {});
 const put2 = chamadas.filter((x) => x.m === 'PUT').pop();
 t('reenvio troca a linha compacta', put2.b.observacoes.split('\n').filter((l) => l.startsWith('777/')).join() === '777/12500.5' && (put2.b.observacaoInterna.match(/Frete cotado/g) || []).length === 1);
+
+// ---------- gerar pedido
+psql(`INSERT INTO pedidos_bling (id, numero, data, canal) VALUES (800, '4000', '2026-12-01', 'Venda direta') ON CONFLICT DO NOTHING;`);
+await api('/api/bling/envio-config', 'POST', { modo: 'teste', numero_teste: '159504' });
+r = await api(`/api/propostas-app/${id}/pedidoprevia`);
+let pid = (await api('/api/propostas-app', 'POST', { ...loc, frete_original: 50 })).j.id;
+r = await api(`/api/propostas-app/${pid}/pedidoprevia`);
+t('pedido: exige proposta enviada', r.status === 409 && r.j.erro.includes('Envie a proposta'));
+await api(`/api/propostas-app/${pid}/enviar`, 'POST', {});
+r = await api(`/api/propostas-app/${pid}/pedidoprevia`);
+t('prévia do pedido (modo teste, proposta de teste)', r.status === 200 && !r.j.bloqueio && r.j.resumo.teste && r.j.modelo.numero === '4000' && r.j.resumo.parcelas.length === 1);
+const blingPid = (await api(`/api/propostas-app/${pid}`)).j.bling_id;
+recusarPedido = true;
+r = await api(`/api/propostas-app/${pid}/pedido`, 'POST', {});
+t('pedido recusado mostra o campo e libera nova tentativa', r.status === 400 && r.j.erro.includes('parcelas') && !(await api(`/api/propostas-app/${pid}`)).j.pedido_em);
+recusarPedido = false; totalPedido = propostas[blingPid].total;
+r = await api(`/api/propostas-app/${pid}/pedido`, 'POST', {});
+const pp = chamadas.filter((x) => x.m === 'POSTPED').pop().b;
+t('gera o pedido', r.status === 200 && r.j.ok && r.j.pedido.numero === String(5000 + proximoPed) && r.j.proposta.pedido_numero === r.j.pedido.numero);
+t('pedido: cliente, itens com IPI, frete e transportador da proposta', pp.contato.id === 9 && pp.itens.length === 1 && pp.itens[0].produto.id === 501 && pp.transporte.frete === propostas[blingPid].transporte.frete && pp.transporte.contato.id === 9988);
+t('pedido: campos da empresa do modelo (loja 0 = sem loja)', pp.naturezaOperacao.id === 33 && pp.categoria.id === 44 && pp.vendedor.id === 77 && !('loja' in pp));
+t('pedido: parcela com o total e a forma do modelo (prazo 28 dias)', pp.parcelas[0].valor === propostas[blingPid].total && pp.parcelas[0].formaPagamento.id === 66 && (Date.parse(pp.parcelas[0].dataVencimento) - Date.parse(pp.data)) / 864e5 === 28);
+t('pedido: marca da proposta e de teste nas observações internas', pp.observacoesInternas.includes(`Proposta comercial nº ${propostas[blingPid].numero}`) && pp.observacoesInternas.startsWith('[TESTE'));
+r = await api(`/api/propostas-app/${pid}/pedido`, 'POST', {});
+t('não gera pedido duas vezes', r.status === 409 && r.j.erro.includes('já gerou'));
+r = await api('/api/propostas-app', 'POST', { ...(await api(`/api/propostas-app/${pid}`)).j, frete_original: 1 });
+t('proposta com pedido não pode mais ser alterada', r.status === 409);
+r = await api(`/api/propostas-app/${id2}/pedidoprevia`);
+t('modo teste bloqueia pedido de proposta real', r.status === 200 && r.j.bloqueio && r.j.bloqueio.includes('Modo de teste'));
+// ligação exata na tela Proposta → Pedido → Nota
+psql(`INSERT INTO propostas_bling (id, numero, data, documento, valor_produtos) VALUES (${blingPid}, '${propostas[blingPid].numero}', '2026-12-15', NULL, 200) ON CONFLICT (id) DO NOTHING;
+      INSERT INTO pedidos_bling (id, numero, data, dados) VALUES (${proximoPed}, '${5000 + proximoPed}', '2026-12-15', '{}') ON CONFLICT DO NOTHING;`);
+r = await api(`/api/bling/cadeia/lista?busca=${propostas[blingPid].numero}`);
+t('Proposta → Pedido → Nota: ligação confirmada pelo par gravado', r.status === 200 && r.j.linhas[0].pedido && r.j.linhas[0].pedido.numero === String(5000 + proximoPed) && r.j.linhas[0].ligacao === 'confirmada');
 
 console.log(`\n${ok} ok, ${fail} falha(s)`);
 process.exit(fail ? 1 : 0);
