@@ -459,6 +459,7 @@ async function rastrearCadeia(){
     ${linha('Valor dos produtos',x=>x.valorProdutos!=null?brl(+x.valorProdutos):'—')}
     ${linha('Valor total',x=>x.valorTotal!=null?brl(+x.valorTotal):'—')}
     ${linha('Frete',x=>x.frete!=null?`<b>${brl(+x.frete)}</b>`:'—')}
+    ${linha('Campos de frete no Bling',x=>{ const e=Object.entries(x.campoFrete||{}); return e.length?e.map(([c,val])=>`<div class="small">${esc(c)}: <b>${esc(val)}</b></div>`).join(''):'<span class="small">—</span>'; })}
     <tr><th>Frete — comparação</th><td colspan="3">${fretes.filter(f=>f!=null).length<2?'<span class="small">só há um valor para comparar</span>':dif?'<span class="aviso">Frete diferente entre as etapas: '+E.map(([t,n],i)=>fretes[i]!=null?n.split(' ')[0]+' '+brl(fretes[i]):'').filter(Boolean).join(' · ')+'</span>':'<span class="ok-txt">Frete igual nas etapas</span>'}</td></tr>
     ${linha('Observações',x=>obsTxt(E.find(([t])=>d[t]===x)[0]))}
     <tr><th>Observação — comparação</th><td colspan="3">${obsIgual.length<2?'<span class="small">só há um documento para comparar</span>':obsDif?'<span class="aviso">As observações diferem entre as etapas</span>':'<span class="ok-txt">Observações iguais nas etapas</span>'}</td></tr>

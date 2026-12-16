@@ -75,9 +75,12 @@ export async function rastrear(env, db, { proposta, pedido, nota }) {
     const t = TIPOS[tipo];
     const r = (await db.query(`SELECT * FROM ${t.tabela} WHERE id = $1`, [d.id])).rows[0] || {};
     const data = r.data || r.data_emissao;
+    const campos = camposDoc(d.bruto);
+    const doBruto = campos.frete['transporte.frete'];
+    const num = (v) => (v == null || v === '' || Number.isNaN(+v) ? null : +v);
     saida[tipo] = { id: d.id, numero: d.numero, serie: r.serie || null, data, situacao: r.situacao ?? null,
-      cliente: r.cliente, valorProdutos: r.valor_produtos ?? null, valorTotal: r.valor_total ?? r.valor_nota ?? null,
-      frete: r.frete ?? r.valor_frete ?? r.frete_bling ?? null, ...camposDoc(d.bruto), bruto: d.bruto };
+      cliente: r.cliente, valorProdutos: num(r.valor_produtos), valorTotal: num(r.valor_total ?? r.valor_nota),
+      frete: num(r.frete ?? r.valor_frete ?? r.frete_bling) ?? num(doBruto), obs: campos.obs, campoFrete: campos.frete, bruto: d.bruto };
   }
   const cot = {};
   for (const [tipo, d] of Object.entries(ok)) {
