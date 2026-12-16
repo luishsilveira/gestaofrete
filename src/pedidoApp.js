@@ -10,6 +10,7 @@
 import { tokenValido, blingGet } from './bling.js';
 import { configEnvio, lerPropostaBling, blingEscrever } from './propostaBling.js';
 import { obter } from './propostaApp.js';
+import { lerCondicao, parcelas } from './pagamento.js';
 
 export const SCHEMA_PEDIDO_APP = `
 ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS pedido_id BIGINT;
@@ -43,7 +44,7 @@ async function pedidoModelo(db, token, cfg, fetchImpl) {
 }
 
 // Monta o corpo do POST /pedidos/vendas a partir da proposta do Bling e do pedido modelo.
-export function corpoPedido(prop, modelo, { data = hojeSP(), teste = false } = {}) {
+export function corpoPedido(prop, modelo, { data = hojeSP(), teste = false, condicao = null, formaId = null } = {}) {
   const c = {};
   for (const k of ['loja', 'naturezaOperacao', 'categoria', 'unidadeNegocio']) if (modelo && modelo[k] != null && idDe(modelo[k])) c[k] = { id: idDe(modelo[k]) };
   const vend = idDe(prop.vendedor) || idDe(modelo && modelo.vendedor);
@@ -77,9 +78,12 @@ export function corpoPedido(prop, modelo, { data = hojeSP(), teste = false } = {
   c.observacoes = String(prop.observacoes || '');
   const marca = marcaProposta(prop.numero);
   c.observacoesInternas = [teste ? MARCA_TESTE : null, String(prop.observacaoInterna || '').replace(MARCA_TESTE, '').trim() || null, marca].filter(Boolean).join('\n');
-  // uma parcela com o total da proposta, na forma de pagamento e no prazo do pedido modelo
+  // parcelas: pela condição de pagamento da proposta (feita aqui); sem condição, uma parcela no prazo e na forma do pedido modelo
   const pm = modelo && Array.isArray(modelo.parcelas) && modelo.parcelas[0];
-  if (pm && +prop.total > 0) {
+  const dias = condicao ? lerCondicao(condicao) : null;
+  if (dias && +prop.total > 0) {
+    c.parcelas = parcelas(dias, prop.total, data, formaId || idDe(pm && pm.formaPagamento));
+  } else if (pm && +prop.total > 0) {
     const dias = pm.dataVencimento && modelo.data ? Math.max(0, Math.round((Date.parse(pm.dataVencimento) - Date.parse(modelo.data)) / 864e5)) : 0;
     const par = { dataVencimento: somaDias(data, dias), valor: r2(prop.total) };
     if (idDe(pm.formaPagamento)) par.formaPagamento = { id: idDe(pm.formaPagamento) };
@@ -117,7 +121,7 @@ export async function previaPedido(env, db, id, fetchImpl = fetch) {
   try { teste = conferirModo(cfg, p, prop); } catch (e) { bloqueio = e.message; }
   let corpo = null, modelo = null;
   if (!bloqueio) {
-    try { modelo = await pedidoModelo(db, token, cfg, fetchImpl); corpo = corpoPedido(prop, modelo, { teste }); }
+    try { modelo = await pedidoModelo(db, token, cfg, fetchImpl); corpo = corpoPedido(prop, modelo, { teste, condicao: p.condicao_pagamento, formaId: p.forma_pagamento_id }); }
     catch (e) { bloqueio = e.message; }
   }
   if (corpo && !corpo.parcelas) avisos.push('O pedido modelo não tem parcelas: o pedido sai sem forma de pagamento (complete no Bling).');
@@ -133,7 +137,7 @@ export async function gerarPedido(env, db, id, usuario, fetchImpl = fetch) {
   const { p, prop, cfg, token } = await preparar(env, db, id, fetchImpl);
   const teste = conferirModo(cfg, p, prop);
   const modelo = await pedidoModelo(db, token, cfg, fetchImpl);
-  const corpo = corpoPedido(prop, modelo, { teste });
+  const corpo = corpoPedido(prop, modelo, { teste, condicao: p.condicao_pagamento, formaId: p.forma_pagamento_id });
   const reg = (ok, msg, pedidoNum, conf) => db.query(
     `INSERT INTO bling_envios (usuario, proposta_id, proposta_numero, transportadora, valor_enviado, observacao, ok, erro, conferencia)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,

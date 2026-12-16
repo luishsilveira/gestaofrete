@@ -408,7 +408,7 @@ async function iniciarOnline(){
 // ---------- Propostas feitas aqui (gravadas no Bling) ----------
 // A cotação do frete roda dentro da proposta: usa o mesmo motor da calculadora (os campos da calculadora são
 // preenchidos por trás e o resultado é mostrado aqui). Cada cotação concluída fica no histórico da proposta.
-let PA=null, PA_LISTA=[], PA_COT=null, PA_INFO={}, PA_MANUAL={peso:false,nf:false}, PA_OPC=null, PA_TRS=null;
+let PA=null, PA_LISTA=[], PA_COT=null, PA_INFO={}, PA_MANUAL={peso:false,nf:false}, PA_OPC=null, PA_TRS=null, PA_FORMAS=null;
 const nBR=v=>{ let s=String(v??'').trim(); if(!s) return 0; if(s.includes(',')) s=s.replace(/\./g,'').replace(',','.'); return +s||0; };
 const n4=v=>(+v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:4});
 const n3=v=>(+v||0).toLocaleString('pt-BR',{maximumFractionDigits:3});
@@ -463,7 +463,7 @@ function preencherEditor(){
   $('pa_enviar').textContent=p.bling_id?'Salvar e atualizar no Bling':'Salvar e criar no Bling';
   $('pa_hist').classList.toggle('hide',!p.id); $('pa_hist_n').textContent=p.n_cotacoes?`(${p.n_cotacoes})`:'';
   if(!PA_COT) $('pa_cot_res').innerHTML='';
-  desenharTransp(); carregarTranspPA();
+  desenharTransp(); carregarTranspPA(); desenharFormas(); carregarFormasPA(); $('pa_cond').value=p.condicao_pagamento||'';
   desenharItens();
 }
 function mostrarCliente(){
@@ -505,14 +505,37 @@ function totaisPA(){
   $('pa_fcob').textContent=brl(cob);
   const neg=PA.frete_cotado!=null&&Math.abs(orig-PA.frete_cotado)>0.005;
   $('pa_neg').innerHTML=neg?`<span class="aviso">Valor negociado: cotado ${brl(+PA.frete_cotado)}, original ${brl(orig)} (${orig<PA.frete_cotado?'economia de '+brl(PA.frete_cotado-orig):'acima do cotado'}). Ao salvar, fica registrado na cotação (Divergências → "Desconto ou negociação").</span>`:(PA.frete_cotado!=null?`<span class="small">Valor cotado: ${brl(+PA.frete_cotado)}${PA.cotacao_online?' · nº da cotação na transportadora '+esc(PA.cotacao_online):''}</span>`:'');
+  if($('pa_cond')) previaParcelas();
   $('pa_tot').innerHTML=`<span>Produtos: <b>${brl(prod)}</b></span><span>Desconto: <b>${brl(d)}</b></span><span>Frete cobrado: <b>${brl(cob)}</b></span><span>Total sem impostos: <b>${brl(r2p(prod-d+cob))}</b></span>${PA.bling_total!=null?`<span>Total no Bling (com impostos): <b>${brl(+PA.bling_total)}</b></span>`:''}`;
 }
 function lerEditor(){
   return {...PA, data:$('pa_data').value, aos_cuidados_de:$('pa_aos').value.trim(), transportadora:PA.transportadora||null, prazo:$('pa_prazo').value.trim(),
     transportador_id:PA.transportador_id||null, acrescimo_pct:PA.acrescimo_pct, acrescimo_origem:PA.acrescimo_origem==='manual'?'manual':'regra', frete_original:nBR($('pa_forig').value), desconto:nBR($('pa_desc').value),
     cep:$('pa_cep').value.replace(/\D/g,''), peso:$('pa_peso').value.trim()?nBR($('pa_peso').value):null, valor_nf:$('pa_nf').value.trim()?nBR($('pa_nf').value):null, volumes:$('pa_vol').value.trim()||null,
-    observacoes:$('pa_obs').value, observacao_interna:$('pa_obsi').value};
+    observacoes:$('pa_obs').value, observacao_interna:$('pa_obsi').value,
+    forma_pagamento_id:$('pa_forma').value||null, forma_pagamento:$('pa_forma').value?$('pa_forma').selectedOptions[0].textContent:null, condicao_pagamento:$('pa_cond').value.trim()};
 }
+// ----- condição de pagamento -----
+async function carregarFormasPA(){ if(PA_FORMAS) return; try{ PA_FORMAS=(await api('/api/propostas-app/formas-pagamento')).formas; }catch(e){ PA_FORMAS=[]; $('pa_parc').innerHTML=`<span class="aviso">Formas de pagamento do Bling indisponíveis: ${esc(e.message)}</span>`; } if(PA) desenharFormas(); }
+function desenharFormas(){
+  const sel=$('pa_forma'), at=PA.forma_pagamento_id?String(PA.forma_pagamento_id):'';
+  const L=[...(PA_FORMAS||[])]; if(at&&!L.some(f=>String(f.id)===at)) L.unshift({id:at,nome:PA.forma_pagamento||('forma '+at)});
+  sel.innerHTML='<option value="">— escolha —</option>'+L.map(f=>`<option value="${f.id}">${esc(f.nome)}</option>`).join(''); sel.value=at; previaParcelas();
+}
+function diasCond(t){ t=String(t||'').trim().toLowerCase(); if(!t) return null; if(/^(a|à)\s*vista$|^0$/.test(t)) return [0];
+  const d=t.replace(/dias?|d\b/g,' ').split(/[\/,;\s+]+/).filter(Boolean).map(Number);
+  if(!d.length||d.some(x=>!Number.isInteger(x)||x<0||x>720)||d.some((x,i)=>i&&x<=d[i-1])) return 'erro'; return d; }
+function previaParcelas(){
+  const d=diasCond($('pa_cond').value);
+  if(!d){ $('pa_parc').innerHTML=$('pa_forma').value?'<span class="small">Informe a condição em dias.</span>':''; return; }
+  if(d==='erro'){ $('pa_parc').innerHTML='<span class="aviso">Use os dias separados por barra, em ordem crescente (ex.: 30/60/90), ou "à vista".</span>'; return; }
+  const prod=r2p(PA.itens.reduce((s,i)=>s+r2p((+i.quantidade||0)*(+i.valor||0))-(+i.desconto||0),0));
+  const tot=PA.bling_total!=null&&!PA.pendente?+PA.bling_total:r2p(prod-nBR($('pa_desc').value)+r2p(nBR($('pa_forig').value)*(1+(+PA.acrescimo_pct||0)/100))+((PA._est&&PA._est.ipi)||0));
+  const n=d.length, base=Math.floor(tot/n*100)/100, hoje=new Date(Date.now()-3*3600e3);
+  const lin=d.map((x,i)=>`${n>1?(i+1)+"ª ":""}${brl(i===n-1?r2p(tot-base*(n-1)):base)} em ${new Date(hoje.getTime()+x*864e5).toLocaleDateString('pt-BR',{timeZone:'UTC'})}`);
+  $('pa_parc').innerHTML=`${d.length===1&&d[0]===0?'À vista':n+'x'}: ${lin.join(' · ')}<br><span class="small">Estimativa sobre ${brl(tot)}. No pedido, as parcelas usam o total da proposta no Bling (com impostos), a partir da data do pedido. Na proposta, a condição sai nas observações.</span>`;
+}
+$('pa_cond').oninput=previaParcelas; $('pa_forma').onchange=previaParcelas;
 async function salvarPA(msg='Salvo aqui.'){
   $('pa_status').textContent='Salvando…';
   try{ { const rg=PA._regra; PA=await api('/api/propostas-app',jsonPost(lerEditor())); PA._regra=rg; } preencherEditor(); $('pa_status').innerHTML=`<span class="ok-txt">${esc(msg)}</span>`; return true; }

@@ -5,6 +5,7 @@ import { cadastrarAdmins } from './usuarios.mjs';
 import worker from '../src/index.js';
 import { BLING, definirRitmoBling } from '../src/bling.js';
 import { corpoNovo, impressao, diferencas, totaisLocal } from '../src/propostaApp.js';
+import { lerCondicao, parcelas, juntarCondicao } from '../src/pagamento.js';
 definirRitmoBling({ intervalo: 0, esperasLimite: [1, 1] });
 
 let ok = 0, fail = 0; const t = (n, c) => { c ? ok++ : fail++; console.log((c ? 'OK  ' : 'FALHA ') + n); };
@@ -65,6 +66,7 @@ globalThis.fetch = async (url, opt = {}) => {
     const id = ++proximoPed; pedidos[id] = { ...structuredClone(b), id, numero: 5000 + id, total: totalPedido ?? 999 }; return R(201, { data: { id } });
   }
   if ((m = u.match(/^\/pedidos\/vendas\/(\d+)$/))) return pedidos[m[1]] ? R(200, { data: structuredClone(pedidos[m[1]]) }) : R(404, {});
+  if (u.startsWith('/formas-pagamentos')) return R(200, { data: [{ id: 66, descricao: 'Boleto', situacao: 1 }, { id: 67, descricao: 'PIX', situacao: 1 }, { id: 68, descricao: 'Velha', situacao: 0 }] });
   if (u.startsWith('/contatos?')) return R(200, { data: [{ id: 9, nome: 'MAICON BEDIN', numeroDocumento: '111', situacao: 'A' }] });
   return R(404, {});
 };
@@ -253,6 +255,31 @@ r = await api('/api/propostas-app', 'POST', { ...loc, transportadora: null, tran
 t('transportadora pelo código do Bling', r.j.transportadora === 'Braspress');
 r = await api('/api/propostas-app/transportadoras');
 t('lista de transportadoras do cadastro', r.j.transportadoras.some((x) => x.nome === 'Braspress' && x.tem_bling));
+
+// ---------- condição de pagamento
+t('lê condições', JSON.stringify(lerCondicao('30/60/90')) === '[30,60,90]' && JSON.stringify(lerCondicao('à vista')) === '[0]' && JSON.stringify(lerCondicao('28 dias')) === '[28]' && lerCondicao('') === null);
+let errC = null; try { lerCondicao('60/30'); } catch (e) { errC = e.message; }
+t('recusa dias fora de ordem', errC && errC.includes('crescentes'));
+const pc = parcelas([30, 60, 90], 100, '2026-12-16', 66);
+t('parcelas: divide e põe a diferença na última', pc.length === 3 && pc[0].valor === 33.33 && pc[2].valor === 33.34 && pc[0].dataVencimento === '2027-01-15' && pc[2].formaPagamento.id === 66);
+t('linha nas observações troca a anterior', juntarCondicao('Validade 10 dias\nCondição de pagamento: à vista', '30/60', 'Boleto') === 'Validade 10 dias\nCondição de pagamento: 30/60 dias – Boleto');
+r = await api('/api/propostas-app/formas-pagamento');
+t('formas de pagamento ativas do Bling', r.status === 200 && r.j.formas.length === 2 && r.j.formas[0].nome === 'Boleto');
+r = await api('/api/propostas-app', 'POST', { ...loc, frete_original: 50, forma_pagamento_id: 66, forma_pagamento: 'Boleto', condicao_pagamento: '30 60 90' });
+const idc = r.j.id;
+t('salva a condição normalizada', r.j.condicao_pagamento === '30/60/90 dias' && +r.j.forma_pagamento_id === 66);
+r = await api('/api/propostas-app', 'POST', { ...r.j, condicao_pagamento: '90/30' });
+t('condição inválida recusada', r.status === 400);
+r = await api(`/api/propostas-app/${idc}/enviar`, 'POST', {});
+const postC = chamadas.filter((x) => x.m === 'POST').pop().b;
+t('proposta: condição nas observações', r.status === 200 && postC.observacoes.split('\n').includes('Condição de pagamento: 30/60/90 dias – Boleto'));
+const blingC = (await api(`/api/propostas-app/${idc}`)).j.bling_id;
+totalPedido = propostas[blingC].total;
+r = await api(`/api/propostas-app/${idc}/pedidoprevia`);
+t('prévia do pedido com as 3 parcelas', r.status === 200 && r.j.resumo.parcelas.length === 3 && r.j.resumo.parcelas.every((x) => x.formaPagamento.id === 66));
+r = await api(`/api/propostas-app/${idc}/pedido`, 'POST', {});
+const ppc = chamadas.filter((x) => x.m === 'POSTPED').pop().b;
+t('pedido com as parcelas da condição', r.status === 200 && ppc.parcelas.length === 3 && Math.abs(ppc.parcelas.reduce((a, x) => a + x.valor, 0) - propostas[blingC].total) < 0.005);
 
 console.log(`\n${ok} ok, ${fail} falha(s)`);
 process.exit(fail ? 1 : 0);

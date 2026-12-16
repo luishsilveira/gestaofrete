@@ -13,6 +13,7 @@ import { tokenValido } from './bling.js';
 import { blingGet } from './bling.js';
 import { configEnvio, lerPropostaBling, blingEscrever, buscarContatosBling, blocoObservacao, linhaCompacta, juntarObservacao, juntarCompacto } from './propostaBling.js';
 import { pctDoCliente, aplicarAcrescimo } from './acrescimo.js';
+import { lerCondicao, textoCondicao, juntarCondicao } from './pagamento.js';
 
 export const SCHEMA_PROPOSTA_APP = `
 CREATE TABLE IF NOT EXISTS propostas_app (
@@ -57,6 +58,9 @@ ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS acrescimo_pct NUMERIC(7,3);
 ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS acrescimo_origem TEXT;
 ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS prazo TEXT;
 ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS cotacao_online TEXT;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS forma_pagamento_id BIGINT;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS forma_pagamento TEXT;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS condicao_pagamento TEXT;
 ALTER TABLE cotacoes ADD COLUMN IF NOT EXISTS proposta_app_id BIGINT;
 CREATE INDEX IF NOT EXISTS cotacoes_proposta_app_idx ON cotacoes (proposta_app_id, criado_em DESC);
 `;
@@ -254,7 +258,10 @@ export async function salvar(db, b, usuario) {
     cep: String(b.cep || '').replace(/\D/g, '').slice(0, 8) || null, cidade: txt(b.cidade, 120) || null, uf: txt(b.uf, 2).toUpperCase() || null,
     peso: numOuNull(b.peso), valor_nf: numOuNull(b.valor_nf), volumes: idOuNull(b.volumes),
     prazo: txt(b.prazo, 40) || null, cotacao_online: txt(b.cotacao_online, 60) || null,
+    forma_pagamento_id: idOuNull(b.forma_pagamento_id), forma_pagamento: txt(b.forma_pagamento, 120) || null,
+    condicao_pagamento: textoCondicao(lerCondicao(b.condicao_pagamento)) || null,
   };
+  if (!d.forma_pagamento_id) d.forma_pagamento = null;
   // frete: original (da transportadora, ou negociado) e cobrado = original + acréscimo do cliente (ou o padrão)
   const original = r2(numOuNull(b.frete_original) ?? numOuNull(b.frete) ?? 0);
   if (d.itens.some((i) => !(i.quantidade > 0))) throw erro('Há item com quantidade zerada.');
@@ -428,6 +435,8 @@ export async function enviar(env, db, id, usuario, fetchImpl = fetch) {
     const antes = blingId ? (await db.query('SELECT DISTINCT obs_cliente FROM bling_envios WHERE proposta_id = $1 AND obs_cliente IS NOT NULL', [blingId])).rows.map((x) => x.obs_cliente) : [];
     p = { ...p0, observacao_interna: juntarObservacao(p0.observacao_interna, bloco), observacoes: juntarCompacto(p0.observacoes, compacto, antes) };
   }
+  // condição de pagamento: linha nas observações (sai impressa na proposta)
+  p = { ...p, observacoes: juntarCondicao(p.observacoes, p.condicao_pagamento, p.forma_pagamento) };
   const reg = (ok, msg, conf, numero) => db.query(
     `INSERT INTO bling_envios (usuario, proposta_id, proposta_numero, transportadora, valor_custo, acrescimo_pct, valor_enviado, transportador_id, observacao, obs_cliente, ok, erro, conferencia)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,

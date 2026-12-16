@@ -318,3 +318,6 @@ table.pa-cot tr.sem td{color:var(--mut)}
 .pa-frete label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pa-frete .pa-campo{box-sizing:border-box;min-width:0}
 @media (max-width:900px){.pa-frete{grid-template-columns:1fr 1fr}.pa-frete>div:first-child{grid-column:1/-1}}
+.pa-pag{display:grid;grid-template-columns:minmax(200px,1.2fr) minmax(160px,1fr) 2fr;gap:12px;align-items:start;margin-bottom:10px}
+.pa-pag select,.pa-pag input{width:100%;box-sizing:border-box}
+@media (max-width:900px){.pa-pag{grid-template-columns:1fr 1fr}.pa-pag>div:last-child{grid-column:1/-1}}
