@@ -455,6 +455,7 @@ function preencherEditor(){
   $('pa_prazo').value=p.prazo||''; $('pa_pct').value=String(+p.acrescimo_pct||0).replace('.',',');
   $('pa_forig').value=n2(p.frete_original!=null?p.frete_original:p.frete); $('pa_desc').value=n2(p.desconto);
   $('pa_obs').value=p.observacoes||''; $('pa_obsi').value=p.observacao_interna||'';
+  { const l=linhaSalvaPA(p); PA._linhas=[...new Set([...(PA._linhas||[]),...(l?[l]:[])])]; }
   const temPed=!!p.pedido_id;
   $('pa_trazer').classList.toggle('hide',!p.bling_id||temPed); $('pa_excluir').classList.toggle('hide',!p.id||!!p.bling_id);
   $('pa_pedido').classList.toggle('hide',!p.bling_id||temPed);
@@ -515,6 +516,33 @@ function lerEditor(){
     observacoes:$('pa_obs').value, observacao_interna:$('pa_obsi').value,
     forma_pagamento_id:$('pa_forma').value||null, forma_pagamento:$('pa_forma').value?$('pa_forma').selectedOptions[0].textContent:null, condicao_pagamento:$('pa_cond').value.trim()};
 }
+// ----- observações no padrão do envio da cotação (o mesmo de src/propostaBling.js) -----
+// Observação interna: bloco "Frete cotado" (transportadora, nº da cotação online, custo real e prazo).
+// Observações: linha compacta cotação/valor.prazo (ex.: 23569/18715.4) e a linha da condição de pagamento.
+const OBS_INI='--- Frete cotado (Gestão de Frete) ---', OBS_FIM='--- fim do frete cotado ---';
+const prazoObs=p=>{ if(p==null||p==='') return null; const n=parseInt(p,10); return String(n)===String(p).trim()?(n===1?'1 dia útil':n+' dias úteis'):String(p); };
+const blocoObsPA=d=>[OBS_INI,`Transportadora: ${d.transportadora}`,...(d.cotacaoOnline?[`Nº da cotação (online): ${d.cotacaoOnline}`]:[]),
+  `Valor do frete (custo): R$ ${n2(d.valor)}`,`Prazo de entrega: ${prazoObs(d.prazo)||'não informado'}`,OBS_FIM].join('\n');
+const linhaCompactaPA=d=>{ const dg=(+d.valor).toFixed(2).replace(/\D/g,'').replace(/^0+(?=\d)/,''), dias=String(d.prazo??'').match(/\d+/); return `${d.cotacaoOnline?String(d.cotacaoOnline).trim():''}/${dg}${dias?'.'+dias[0]:''}`; };
+function juntarBlocoPA(txt,bloco){ txt=String(txt||''); const i=txt.indexOf(OBS_INI), f=i>=0?txt.indexOf(OBS_FIM,i):-1;
+  if(i>=0&&f>=0) return (txt.slice(0,i)+bloco+txt.slice(f+OBS_FIM.length)).replace(/\n{3,}/g,'\n\n').trim();
+  if(!bloco) return txt; return txt.trim()?txt.trimEnd()+'\n\n'+bloco:bloco; }
+function juntarLinhaPA(txt,linha,antigas){ const L=String(txt||'').split(/\r?\n/); const i=L.findIndex(l=>antigas.includes(l.trim()));
+  if(i>=0){ if(linha) L[i]=linha; else L.splice(i,1); return L.join('\n').trim(); }
+  if(!linha) return String(txt||''); const t=String(txt||'').trimEnd(); return t?t+'\n'+linha:linha; }
+function juntarCondicaoPA(txt){ const d=diasCond($('pa_cond').value); if(d==='erro') return txt;
+  const L=String(txt||'').split(/\r?\n/).filter(l=>!l.trim().startsWith('Condição de pagamento:'));
+  if(d){ const f=$('pa_forma').value?$('pa_forma').selectedOptions[0].textContent:''; L.push(`Condição de pagamento: ${d.length===1&&d[0]===0?'à vista':d.join('/')+' dias'}${f?' – '+f:''}`); }
+  return L.join('\n').replace(/^\n+/,''); }
+function linhaSalvaPA(p){ return p.transportadora&&+p.frete_original>0?linhaCompactaPA({valor:+p.frete_original,prazo:p.prazo,cotacaoOnline:p.cotacao_online}):null; }
+function aplicarObsPadrao(){
+  if(!PA) return;
+  const v=nBR($('pa_forig').value), d=PA.transportadora&&v>0?{transportadora:PA.transportadora,valor:v,prazo:$('pa_prazo').value.trim(),cotacaoOnline:PA.cotacao_online}:null;
+  const linha=d?linhaCompactaPA(d):'';
+  $('pa_obsi').value=juntarBlocoPA($('pa_obsi').value,d?blocoObsPA(d):'');
+  $('pa_obs').value=juntarCondicaoPA(juntarLinhaPA($('pa_obs').value,linha,PA._linhas||[]));
+  if(linha) PA._linhas=[...new Set([...(PA._linhas||[]),linha])];
+}
 // ----- condição de pagamento -----
 async function carregarFormasPA(){ if(PA_FORMAS) return; try{ PA_FORMAS=(await api('/api/propostas-app/formas-pagamento')).formas; }catch(e){ PA_FORMAS=[]; $('pa_parc').innerHTML=`<span class="aviso">Formas de pagamento do Bling indisponíveis: ${esc(e.message)}</span>`; } if(PA) desenharFormas(); }
 function desenharFormas(){
@@ -535,7 +563,8 @@ function previaParcelas(){
   const lin=d.map((x,i)=>`${n>1?(i+1)+"ª ":""}${brl(i===n-1?r2p(tot-base*(n-1)):base)} em ${new Date(hoje.getTime()+x*864e5).toLocaleDateString('pt-BR',{timeZone:'UTC'})}`);
   $('pa_parc').innerHTML=`${d.length===1&&d[0]===0?'À vista':n+'x'}: ${lin.join(' · ')}<br><span class="small">Estimativa sobre ${brl(tot)}. No pedido, as parcelas usam o total da proposta no Bling (com impostos), a partir da data do pedido. Na proposta, a condição sai nas observações.</span>`;
 }
-$('pa_cond').oninput=previaParcelas; $('pa_forma').onchange=previaParcelas;
+$('pa_cond').oninput=()=>{ previaParcelas(); aplicarObsPadrao(); }; $('pa_forma').onchange=()=>{ previaParcelas(); aplicarObsPadrao(); };
+$('pa_prazo').addEventListener('input',aplicarObsPadrao);
 async function salvarPA(msg='Salvo aqui.'){
   $('pa_status').textContent='Salvando…';
   try{ { const rg=PA._regra; PA=await api('/api/propostas-app',jsonPost(lerEditor())); PA._regra=rg; } preencherEditor(); $('pa_status').innerHTML=`<span class="ok-txt">${esc(msg)}</span>`; return true; }
@@ -576,6 +605,7 @@ async function usarTransportadora(x,idCot){
   if(PA.transportadora!==x.transportadora) PA.transportador_id=null; // o transportador do Bling vem do cadastro da transportadora
   PA.transportadora=x.transportadora; PA.cotacao_id=idCot; PA.cotacao_online=x.cotacao_online; PA.frete_cotado=x.total;
   $('pa_prazo').value=x.prazo||''; $('pa_forig').value=n2(x.total);
+  aplicarObsPadrao();
   await salvarPA(`${x.transportadora} escolhida: ${brl(x.total)}.`);
 }
 // lista de transportadoras: as da cotação (com valor) e as demais (sem valor cotado: informe o valor original)
@@ -597,7 +627,7 @@ $('pa_transp').onchange=async()=>{ const v=$('pa_transp').value;
   const n=v.startsWith('n:')?v.slice(2):'';
   if(PA.transportadora!==n) PA.transportador_id=null;
   PA.transportadora=n||null; PA.cotacao_id=null; PA.cotacao_online=null; PA.frete_cotado=null; $('pa_prazo').value='';
-  desenharTransp(); totaisPA();
+  desenharTransp(); totaisPA(); aplicarObsPadrao();
   $('pa_status').innerHTML=n?`<span class="small">${esc(n)} sem valor cotado: informe o valor original e salve.</span>`:'';
   if(n) $('pa_forig').focus(); };
 $('pa_pct').oninput=()=>{ PA.acrescimo_pct=nBR($('pa_pct').value); PA.acrescimo_origem='manual'; totaisPA(); };
@@ -715,7 +745,7 @@ const buscaProd=caixaBusca($('pa_prod'),$('pa_prod_res'),async q=>(await api('/a
 let paT=null; $('pa_prod').oninput=()=>{ clearTimeout(paT); paT=setTimeout(buscaProd,300); };
 $('pa_prod').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); clearTimeout(paT); buscaProd(); } };
 document.addEventListener('click',e=>{ if(!e.target.closest('.pa-res')&&!['pa_prod','pa_cli','ac_cli'].includes(e.target.id)){ ['pa_prod_res','pa_cli_res','ac_cli_res'].forEach(i=>$(i).classList.add('hide')); } });
-$('pa_forig').oninput=totaisPA; $('pa_desc').oninput=()=>{ totaisPA(); estimarCarga(); };
+$('pa_forig').oninput=()=>{ totaisPA(); aplicarObsPadrao(); }; $('pa_desc').oninput=()=>{ totaisPA(); estimarCarga(); };
 $('pa_peso').oninput=()=>{ PA_MANUAL.peso=true; estimarCarga(); }; $('pa_nf').oninput=()=>{ PA_MANUAL.nf=true; estimarCarga(); };
 $('pa_cotar').onclick=cotarNaProposta;
 ['pa_cep','pa_peso','pa_nf','pa_vol'].forEach(id=>$(id).addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); cotarNaProposta(); } }));

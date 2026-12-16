@@ -433,7 +433,7 @@ export async function enviar(env, db, id, usuario, fetchImpl = fetch) {
     const dd = { transportadora: p0.transportadora, valor: +p0.frete_original, prazo: p0.prazo, cotacaoOnline: p0.cotacao_online };
     bloco = blocoObservacao(dd); compacto = linhaCompacta(dd);
     const antes = blingId ? (await db.query('SELECT DISTINCT obs_cliente FROM bling_envios WHERE proposta_id = $1 AND obs_cliente IS NOT NULL', [blingId])).rows.map((x) => x.obs_cliente) : [];
-    p = { ...p0, observacao_interna: juntarObservacao(p0.observacao_interna, bloco), observacoes: juntarCompacto(p0.observacoes, compacto, antes) };
+    p = { ...p0, observacao_interna: juntarObservacao(p0.observacao_interna, bloco), observacoes: juntarCompacto(p0.observacoes, compacto, [...antes, compacto]) };
   }
   // condição de pagamento: linha nas observações (sai impressa na proposta)
   p = { ...p, observacoes: juntarCondicao(p.observacoes, p.condicao_pagamento, p.forma_pagamento) };

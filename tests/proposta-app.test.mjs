@@ -281,5 +281,14 @@ r = await api(`/api/propostas-app/${idc}/pedido`, 'POST', {});
 const ppc = chamadas.filter((x) => x.m === 'POSTPED').pop().b;
 t('pedido com as parcelas da condição', r.status === 200 && ppc.parcelas.length === 3 && Math.abs(ppc.parcelas.reduce((a, x) => a + x.valor, 0) - propostas[blingC].total) < 0.005);
 
+// ---------- observações já preenchidas na tela não duplicam no envio
+r = await api('/api/propostas-app', 'POST', { ...loc, frete_original: 80, transportadora: 'Braspress', prazo: '4', cotacao_online: '555',
+  observacoes: 'Validade 10 dias\n555/8000.4\nCondição de pagamento: à vista', observacao_interna: 'nota\n\n--- Frete cotado (Gestão de Frete) ---\nTransportadora: Braspress\n--- fim do frete cotado ---', condicao_pagamento: 'à vista' });
+const idO = r.j.id;
+r = await api(`/api/propostas-app/${idO}/enviar`, 'POST', {});
+const pO = chamadas.filter((x) => x.m === 'POST').pop().b;
+t('envio não duplica a linha compacta nem a condição', pO.observacoes === 'Validade 10 dias\n555/8000.4\nCondição de pagamento: à vista');
+t('envio não duplica o bloco (troca pelo completo)', (pO.observacaoInterna.match(/Frete cotado/g) || []).length === 1 && pO.observacaoInterna.includes('R$ 80,00') && pO.observacaoInterna.includes('4 dias úteis'));
+
 console.log(`\n${ok} ok, ${fail} falha(s)`);
 process.exit(fail ? 1 : 0);
