@@ -443,6 +443,7 @@ async function abrirProposta(id){
   PA_MANUAL={peso:PA.peso!=null,nf:PA.valor_nf!=null}; PA_COT=null; PA_OPC=null;
   preencherEditor(); mostrarEditor(true); carregarHistoricoPA();
   pctPara(PA.contato_id).then(ac=>{ PA._regra=ac; totaisPA(); });
+  if(PA.pedido_id) verificarPedidoPA();
 }
 function preencherEditor(){
   const p=PA;
@@ -717,6 +718,13 @@ async function gerarPedidoPA(){
   };
 }
 $('pa_pedido').onclick=gerarPedidoPA;
+// pedido apagado no Bling: desfaz o vínculo e libera a proposta
+async function verificarPedidoPA(){ const id=PA.id;
+  try{ const r=await api(`/api/propostas-app/${id}/verificarpedido`); if(!PA||PA.id!==id) return;
+    if(r.removido){ const rg=PA._regra; PA=r.proposta; PA._regra=rg; preencherEditor();
+      $('pa_status').innerHTML=`<span class="aviso">O pedido nº ${esc(r.pedido_numero||'')} foi apagado no Bling: o vínculo foi desfeito e a proposta pode ser alterada e gerar um novo pedido.</span>`; }
+    else if(r.proposta.pedido_numero!==PA.pedido_numero){ const rg=PA._regra; PA=r.proposta; PA._regra=rg; preencherEditor(); } }
+  catch(e){ /* sem conexão com o Bling: mantém como está */ } }
 // buscas com lista de resultados
 function caixaBusca(inp,res,buscar,desenhar,escolher){
   let ult=null;

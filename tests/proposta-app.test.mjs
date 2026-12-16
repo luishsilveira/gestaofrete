@@ -310,6 +310,16 @@ r = await api('/api/propostas-app/cliente?id=9');
 t('aviso ao escolher o cliente', r.j.endereco_faltam.join() === 'Número,Bairro');
 contatosCad[9].endereco.geral.numero = '10'; contatosCad[9].endereco.geral.bairro = 'Centro';
 
+// ---------- pedido apagado no Bling
+const comPedido = JSON.parse(psql(`SELECT row_to_json(x) FROM (SELECT id, pedido_id, pedido_numero FROM propostas_app WHERE pedido_id IS NOT NULL ORDER BY id LIMIT 1) x`).trim());
+r = await api(`/api/propostas-app/${comPedido.id}/verificarpedido`);
+t('pedido existente: mantém o vínculo', r.status === 200 && !r.j.removido && r.j.proposta.pedido_id == comPedido.pedido_id);
+delete pedidos[comPedido.pedido_id];
+r = await api(`/api/propostas-app/${comPedido.id}/verificarpedido`);
+t('pedido apagado: desfaz o vínculo', r.status === 200 && r.j.removido && r.j.pedido_numero === comPedido.pedido_numero && r.j.proposta.pedido_id == null);
+r = await api('/api/propostas-app', 'POST', { ...r.j.proposta, frete_original: 77 });
+t('proposta liberada para alterar', r.status === 200 && +r.j.frete_original === 77);
+
 // ---------- cadastro de cliente novo
 const { cpfValido, cnpjValido } = await import('../src/clienteApp.js');
 t('valida CPF e CNPJ', cpfValido('529.982.247-25') && !cpfValido('529.982.247-24') && cnpjValido('11.222.333/0001-81') && !cnpjValido('11.222.333/0001-82'));

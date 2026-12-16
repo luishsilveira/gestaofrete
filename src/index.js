@@ -718,6 +718,7 @@ export default {
         if (m && !m[2] && request.method === 'DELETE') return json(await comBanco(env, ctx, (db) => PA.excluirRascunho(db, +m[1])));
         if (m && m[2] === 'previa') return json(await comBanco(env, ctx, (db) => PA.previa(env, db, +m[1])));
         if (m && m[2] === 'enviar' && request.method === 'POST') return json(await comBanco(env, ctx, (db) => PA.enviar(env, db, +m[1], usuario)));
+        if (m && m[2] === 'verificarpedido') return json(await comBanco(env, ctx, (db) => PED.verificarPedido(env, db, +m[1], usuario)));
         if (m && m[2] === 'pedidoprevia') return json(await comBanco(env, ctx, (db) => PED.previaPedido(env, db, +m[1])));
         if (m && m[2] === 'pedido' && request.method === 'POST') return json(await comBanco(env, ctx, (db) => PED.gerarPedido(env, db, +m[1], usuario)));
         if (m && m[2] === 'trazer' && request.method === 'POST') return json(await comBanco(env, ctx, (db) => PA.trazerDoBling(env, db, +m[1], usuario)));

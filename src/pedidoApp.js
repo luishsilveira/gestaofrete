@@ -202,3 +202,22 @@ export async function gerarPedido(env, db, id, usuario, fetchImpl = fetch) {
   await reg(ok, ok ? null : 'Pedido criado, mas diferente da proposta (ver conferência).', ped.numero, conf);
   return { ok, conferencia: conf, pedido: { id: pedidoId, numero: ped.numero != null ? String(ped.numero) : null, total: ped.total ?? null }, proposta: await obter(db, id) };
 }
+
+// Confere se o pedido gerado ainda existe no Bling. Se foi apagado lá, desfaz o vínculo:
+// a proposta volta a poder ser alterada e gerar um pedido novo (e o pedido sai da lista importada).
+export async function verificarPedido(env, db, id, usuario, fetchImpl = fetch) {
+  const p = await obter(db, id);
+  if (!p.pedido_id) return { removido: false, proposta: p };
+  const token = await tokenValido(env, db, fetchImpl);
+  const j = await blingGet(token, `/pedidos/vendas/${p.pedido_id}`, fetchImpl);
+  if (j && j.data) {
+    const ped = j.data, num = ped.numero != null ? String(ped.numero) : p.pedido_numero, tot = ped.total != null ? r2(ped.total) : p.pedido_total;
+    if (num !== p.pedido_numero || +tot !== +p.pedido_total) await db.query('UPDATE propostas_app SET pedido_numero = $2, pedido_total = $3 WHERE id = $1', [id, num, tot]);
+    return { removido: false, proposta: await obter(db, id) };
+  }
+  await db.query('UPDATE propostas_app SET pedido_id = NULL, pedido_numero = NULL, pedido_total = NULL, pedido_em = NULL, pedido_por = NULL WHERE id = $1 AND pedido_id = $2', [id, p.pedido_id]);
+  await db.query('DELETE FROM pedidos_bling WHERE id = $1', [p.pedido_id]).catch(() => null);
+  await db.query(`INSERT INTO bling_envios (usuario, proposta_id, proposta_numero, observacao, ok) VALUES ($1,$2,$3,$4,true)`,
+    [usuario, p.bling_id, p.bling_numero, `Pedido nº ${p.pedido_numero || p.pedido_id} não existe mais no Bling: vínculo com a proposta nº ${p.id} desfeito`]).catch(() => null);
+  return { removido: true, pedido_numero: p.pedido_numero, proposta: await obter(db, id) };
+}
