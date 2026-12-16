@@ -42,6 +42,8 @@ const propostas = {
 };
 let proximo = 400; const chamadas = [];
 const contatosNovos = [];
+const contatosCad = { 9: { id: 9, nome: 'MAICON BEDIN', tipo: 'F', numeroDocumento: '25521630848',
+  endereco: { geral: { endereco: 'Rua A', numero: '10', complemento: '', bairro: 'Centro', cep: '01310-100', municipio: 'São Paulo', uf: 'SP' } } } };
 let proximoPed = 900, recusarPedido = false, totalPedido = null;
 const pedidos = { 800: { id: 800, numero: 4000, data: '2026-12-01', loja: { id: 0 }, naturezaOperacao: { id: 33 }, categoria: { id: 44 }, vendedor: { id: 78 },
   desconto: { valor: 0, unidade: 'REAL' }, transporte: { fretePorConta: 0, contato: { id: 1 } }, itens: [{ id: 1, produto: { id: 500 }, quantidade: 1, valor: 1, desconto: 0 }],
@@ -68,6 +70,7 @@ globalThis.fetch = async (url, opt = {}) => {
   }
   if ((m = u.match(/^\/pedidos\/vendas\/(\d+)$/))) return pedidos[m[1]] ? R(200, { data: structuredClone(pedidos[m[1]]) }) : R(404, {});
   if (u.startsWith('/formas-pagamentos')) return R(200, { data: [{ id: 66, descricao: 'Boleto', situacao: 1 }, { id: 67, descricao: 'PIX', situacao: 1 }, { id: 68, descricao: 'Velha', situacao: 0 }] });
+  if ((m = u.match(/^\/contatos\/(\d+)$/)) && contatosCad[m[1]]) return R(200, { data: contatosCad[m[1]] });
   if (u.startsWith('https://brasilapi.com.br/api/cnpj/v1/')) return R(200, { razao_social: 'PLASTICOS EXEMPLO LTDA', nome_fantasia: 'EXEMPLO', cep: '95700000', descricao_tipo_de_logradouro: 'RUA', logradouro: 'DAS FLORES', numero: '100', bairro: 'CENTRO', municipio: 'BENTO GONCALVES', uf: 'RS', ddd_telefone_1: '5430000000' });
   if (u === '/contatos' && opt.method === 'POST') { const b = JSON.parse(opt.body); chamadas.push({ m: 'POSTCLI', b }); contatosNovos.push({ id: 7777, ...b }); return R(201, { data: { id: 7777 } }); }
   if (u.startsWith('/contatos?') && contatosNovos.some((c) => u.includes(c.numeroDocumento))) { const c = contatosNovos.find((x) => u.includes(x.numeroDocumento)); return R(200, { data: [{ id: c.id, nome: c.nome, numeroDocumento: c.numeroDocumento }] }); }
@@ -293,6 +296,19 @@ r = await api(`/api/propostas-app/${idO}/enviar`, 'POST', {});
 const pO = chamadas.filter((x) => x.m === 'POST').pop().b;
 t('envio não duplica a linha compacta nem a condição', pO.observacoes === 'Validade 10 dias\n555/8000.4\nCondição de pagamento: à vista');
 t('envio não duplica o bloco (troca pelo completo)', (pO.observacaoInterna.match(/Frete cotado/g) || []).length === 1 && pO.observacaoInterna.includes('R$ 80,00') && pO.observacaoInterna.includes('4 dias úteis'));
+
+// ---------- endereço do cliente obrigatório para o pedido
+t('pedido levou nome, documento e etiqueta do cliente', ppc.contato.nome === 'MAICON BEDIN' && ppc.contato.numeroDocumento === '25521630848' && ppc.transporte.etiqueta.cep === '01310-100' && ppc.transporte.etiqueta.numero === '10');
+contatosCad[9].endereco.geral.numero = ''; contatosCad[9].endereco.geral.bairro = '';
+let pidE = (await api('/api/propostas-app', 'POST', { ...loc, frete_original: 50 })).j.id;
+await api(`/api/propostas-app/${pidE}/enviar`, 'POST', {});
+r = await api(`/api/propostas-app/${pidE}/pedidoprevia`);
+t('prévia bloqueia cliente sem endereço completo', r.status === 200 && r.j.bloqueio && r.j.bloqueio.includes('Número, Bairro'));
+r = await api(`/api/propostas-app/${pidE}/pedido`, 'POST', {});
+t('gerar pedido recusa cliente sem endereço', r.status === 409 && r.j.erro.includes('Complete o cadastro'));
+r = await api('/api/propostas-app/cliente?id=9');
+t('aviso ao escolher o cliente', r.j.endereco_faltam.join() === 'Número,Bairro');
+contatosCad[9].endereco.geral.numero = '10'; contatosCad[9].endereco.geral.bairro = 'Centro';
 
 // ---------- cadastro de cliente novo
 const { cpfValido, cnpjValido } = await import('../src/clienteApp.js');

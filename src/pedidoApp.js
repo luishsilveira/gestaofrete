@@ -29,6 +29,15 @@ const MARCA_TESTE = '[TESTE Gestão de Frete — pode excluir]';
 const idDe = (x) => (x && typeof x === 'object' ? +x.id || null : +x || null);
 const valorDe = (d) => (d && typeof d === 'object' ? +d.valor || 0 : +d || 0);
 const chaveTr = (tr) => (tr && 'transportador' in tr && !('contato' in tr) ? 'transportador' : 'contato');
+// Endereço do cliente (cadastro do contato no Bling) e os campos que faltam para a nota fiscal.
+const CAMPOS_END = [['endereco', 'Endereço'], ['numero', 'Número'], ['bairro', 'Bairro'], ['cep', 'CEP'], ['municipio', 'Cidade'], ['uf', 'UF']];
+export function enderecoContato(c) {
+  const e = (c && c.endereco) || {};
+  const cands = [e.geral, e.entrega, e.cobranca, e].filter((x) => x && typeof x === 'object');
+  const nota = (x) => CAMPOS_END.filter(([k]) => String(x[k] || '').replace(/\W/g, '')).length;
+  const end = cands.sort((a, b) => nota(b) - nota(a))[0] || {};
+  return { end, faltam: CAMPOS_END.filter(([k]) => !String(end[k] || '').replace(/\W/g, '')).map(([, n]) => n) };
+}
 export const marcaProposta = (numero) => `Proposta comercial nº ${numero} (Gestão de Frete)`;
 
 // Pedido modelo: o configurado, ou o pedido de venda direta mais recente importado.
@@ -44,13 +53,19 @@ async function pedidoModelo(db, token, cfg, fetchImpl) {
 }
 
 // Monta o corpo do POST /pedidos/vendas a partir da proposta do Bling e do pedido modelo.
-export function corpoPedido(prop, modelo, { data = hojeSP(), teste = false, condicao = null, formaId = null } = {}) {
+export function corpoPedido(prop, modelo, { data = hojeSP(), teste = false, condicao = null, formaId = null, cliente = null } = {}) {
   const c = {};
   for (const k of ['loja', 'naturezaOperacao', 'categoria', 'unidadeNegocio']) if (modelo && modelo[k] != null && idDe(modelo[k])) c[k] = { id: idDe(modelo[k]) };
   const vend = idDe(prop.vendedor) || idDe(modelo && modelo.vendedor);
   if (vend) c.vendedor = { id: vend };
   c.data = data;
   c.contato = { id: idDe(prop.contato) };
+  // dados do cliente no pedido (o Bling exige o endereço para emitir a nota) e etiqueta de entrega
+  if (cliente) {
+    if (cliente.nome) c.contato.nome = cliente.nome;
+    if (cliente.tipo) c.contato.tipoPessoa = cliente.tipo;
+    if (cliente.numeroDocumento) c.contato.numeroDocumento = cliente.numeroDocumento;
+  }
   const mi = modelo && Array.isArray(modelo.itens) ? modelo.itens[0] : null;
   const formaDesc = (d, v) => (d && typeof d === 'object' ? { valor: r2(v), unidade: 'REAL' } : r2(v));
   c.itens = (prop.itens || []).map((i) => {
@@ -75,6 +90,11 @@ export function corpoPedido(prop, modelo, { data = hojeSP(), teste = false, cond
   if (tp.quantidadeVolumes) c.transporte.quantidadeVolumes = tp.quantidadeVolumes;
   if (tp.pesoBruto) c.transporte.pesoBruto = tp.pesoBruto;
   if (tp.prazoEntrega) c.transporte.prazoEntrega = tp.prazoEntrega;
+  if (cliente) {
+    const { end } = enderecoContato(cliente);
+    c.transporte.etiqueta = { nome: cliente.nome || '', endereco: end.endereco || '', numero: end.numero || '', complemento: end.complemento || '',
+      municipio: end.municipio || '', uf: end.uf || '', cep: end.cep || '', bairro: end.bairro || '', nomePais: 'BRASIL' };
+  }
   c.observacoes = String(prop.observacoes || '');
   const marca = marcaProposta(prop.numero);
   c.observacoesInternas = [teste ? MARCA_TESTE : null, String(prop.observacaoInterna || '').replace(MARCA_TESTE, '').trim() || null, marca].filter(Boolean).join('\n');
@@ -112,16 +132,26 @@ async function preparar(env, db, id, fetchImpl) {
   if (!(+prop.transporte?.frete > 0)) avisos.push('A proposta não tem frete.');
   const sit = String(prop.situacao && typeof prop.situacao === 'object' ? prop.situacao.nome || prop.situacao.id : prop.situacao || '');
   if (sit && /recus|cancel/i.test(sit)) avisos.push(`A proposta está com a situação "${sit}" no Bling.`);
-  return { p, prop, cfg, token, avisos };
+  // o pedido precisa do endereço completo do cliente (sem ele o Bling não emite a nota)
+  const cj = await blingGet(token, `/contatos/${idDe(prop.contato)}`, fetchImpl).catch(() => null);
+  const cliente = (cj && cj.data) || null;
+  let pendenciaCliente = null;
+  if (!cliente) pendenciaCliente = 'Não foi possível ler o cadastro do cliente no Bling.';
+  else {
+    const { faltam } = enderecoContato(cliente);
+    if (faltam.length) pendenciaCliente = `O cadastro do cliente ${cliente.nome || ''} (código ${cliente.id}) no Bling está sem: ${faltam.join(', ')}. Complete o cadastro no Bling (Cadastros → Contatos) e gere o pedido de novo — sem endereço o Bling não emite a nota fiscal.`;
+  }
+  return { p, prop, cfg, token, avisos, cliente, pendenciaCliente };
 }
 
 export async function previaPedido(env, db, id, fetchImpl = fetch) {
-  const { p, prop, cfg, token, avisos } = await preparar(env, db, id, fetchImpl);
+  const { p, prop, cfg, token, avisos, cliente, pendenciaCliente } = await preparar(env, db, id, fetchImpl);
   let bloqueio = null, teste = false;
   try { teste = conferirModo(cfg, p, prop); } catch (e) { bloqueio = e.message; }
+  if (!bloqueio) bloqueio = pendenciaCliente;
   let corpo = null, modelo = null;
   if (!bloqueio) {
-    try { modelo = await pedidoModelo(db, token, cfg, fetchImpl); corpo = corpoPedido(prop, modelo, { teste, condicao: p.condicao_pagamento, formaId: p.forma_pagamento_id }); }
+    try { modelo = await pedidoModelo(db, token, cfg, fetchImpl); corpo = corpoPedido(prop, modelo, { teste, condicao: p.condicao_pagamento, formaId: p.forma_pagamento_id, cliente }); }
     catch (e) { bloqueio = e.message; }
   }
   if (corpo && !corpo.parcelas) avisos.push('O pedido modelo não tem parcelas: o pedido sai sem forma de pagamento (complete no Bling).');
@@ -134,10 +164,11 @@ export async function previaPedido(env, db, id, fetchImpl = fetch) {
 }
 
 export async function gerarPedido(env, db, id, usuario, fetchImpl = fetch) {
-  const { p, prop, cfg, token } = await preparar(env, db, id, fetchImpl);
+  const { p, prop, cfg, token, cliente, pendenciaCliente } = await preparar(env, db, id, fetchImpl);
   const teste = conferirModo(cfg, p, prop);
+  if (pendenciaCliente) throw erro(pendenciaCliente, 409);
   const modelo = await pedidoModelo(db, token, cfg, fetchImpl);
-  const corpo = corpoPedido(prop, modelo, { teste, condicao: p.condicao_pagamento, formaId: p.forma_pagamento_id });
+  const corpo = corpoPedido(prop, modelo, { teste, condicao: p.condicao_pagamento, formaId: p.forma_pagamento_id, cliente });
   const reg = (ok, msg, pedidoNum, conf) => db.query(
     `INSERT INTO bling_envios (usuario, proposta_id, proposta_numero, transportadora, valor_enviado, observacao, ok, erro, conferencia)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,

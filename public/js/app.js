@@ -736,6 +736,7 @@ async function escolherClientePA(c){ PA.contato_id=c.id; PA.cliente=c.nome; PA.d
       if(PA.acrescimo_origem!=='manual'){ PA.acrescimo_pct=d.acrescimo_pct; PA.acrescimo_origem=d.acrescimo_origem; $('pa_pct').value=String(d.acrescimo_pct).replace('.',','); }
       if(d.cep) $('pa_cep').value=fmtCep(+d.cep);
       mostrarCliente(); if(!d.cep) $('pa_cli_sel').insertAdjacentHTML('beforeend',' <span class="aviso">· cliente sem CEP no Bling: informe o CEP de entrega</span>');
+      if(d.endereco_faltam&&d.endereco_faltam.length) $('pa_cli_sel').insertAdjacentHTML('beforeend',`<div class="aviso small">O cadastro deste cliente no Bling está sem: ${esc(d.endereco_faltam.join(', '))}. Complete no Bling antes de gerar o pedido (o Bling exige para emitir a nota).</div>`);
     }catch(e){ mostrarCliente(); const ac=await pctPara(c.id); PA._regra=ac; if(PA.acrescimo_origem!=='manual'){ PA.acrescimo_pct=ac.pct; PA.acrescimo_origem=ac.origem; $('pa_pct').value=String(ac.pct).replace('.',','); } }
     totaisPA(); }
 // ----- cadastro de cliente novo (grava no Bling e já escolhe na proposta) -----

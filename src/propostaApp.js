@@ -350,7 +350,11 @@ export async function dadosCliente(env, db, contatoId, fetchImpl = fetch) {
   const end = [[e.entrega, 'endereço de entrega'], [e.geral, 'endereço do cadastro'], [e, 'endereço do cadastro']]
     .find(([x]) => x && digs(x.cep).length === 8) || [null, ''];
   const ac = await pctDoCliente(db, id);
+  const g = end[0] || {};
+  const faltam = [['endereco', 'Endereço'], ['numero', 'Número'], ['bairro', 'Bairro'], ['cep', 'CEP'], ['municipio', 'Cidade'], ['uf', 'UF']]
+    .filter(([k]) => !String(g[k] || '').replace(/\W/g, '')).map(([, n]) => n);
   return {
+    endereco_faltam: faltam,
     id, nome: c.nome || c.fantasia || '', documento: c.numeroDocumento || null,
     cep: end[0] ? digs(end[0].cep) : null, cidade: end[0] ? end[0].municipio || end[0].cidade || '' : '', uf: end[0] ? end[0].uf || '' : '', origem_cep: end[1],
     acrescimo_pct: ac.pct, acrescimo_origem: ac.origem,
