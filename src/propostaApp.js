@@ -229,6 +229,16 @@ function limparItens(itens) {
     quantidade: r4(i.quantidade), valor: r4(i.valor), desconto: r2(i.desconto),
   })).filter((i) => i.produto_id || i.codigo || i.descricao);
 }
+// Nome da transportadora pelo código do contato no Bling (cadastro de transportadoras).
+async function nomeTransportadora(db, contatoId) {
+  if (!contatoId) return null;
+  const r = await db.query('SELECT nome FROM transportadoras_cadastro WHERE bling_contato_id = $1 ORDER BY nome LIMIT 1', [contatoId]);
+  return r.rows.length ? r.rows[0].nome : null;
+}
+// Transportadoras do cadastro (para a lista da tela) e se têm o transportador do Bling associado.
+export async function transportadorasCadastro(db) {
+  return (await db.query('SELECT nome, bling_contato_id IS NOT NULL AS tem_bling FROM transportadoras_cadastro ORDER BY nome')).rows;
+}
 const numOuNull = (v) => (v === '' || v == null || !Number.isFinite(+v) ? null : +v);
 export async function salvar(db, b, usuario) {
   const id0 = idOuNull(b.id);
@@ -249,7 +259,14 @@ export async function salvar(db, b, usuario) {
   const original = r2(numOuNull(b.frete_original) ?? numOuNull(b.frete) ?? 0);
   if (d.itens.some((i) => !(i.quantidade > 0))) throw erro('Há item com quantidade zerada.');
   if (d.desconto < 0 || original < 0) throw erro('Desconto e frete não podem ser negativos.');
-  const ac = await pctDoCliente(db, d.contato_id);
+  // acréscimo: o do cliente (ou o padrão); se o usuário ajustou na proposta, vale o ajustado ("manual")
+  const manual = b.acrescimo_origem === 'manual' || b.acrescimo_manual === true;
+  let ac = await pctDoCliente(db, d.contato_id);
+  if (manual) {
+    const v = +String(b.acrescimo_pct ?? '').replace(',', '.');
+    if (!(b.acrescimo_pct !== '' && b.acrescimo_pct != null && v >= 0 && v <= 500)) throw erro('Acréscimo inválido: informe um percentual entre 0 e 500.');
+    ac = { pct: Math.round(v * 1000) / 1000, origem: 'manual' };
+  }
   d.frete_original = original;
   d.acrescimo_pct = ac.pct;
   d.acrescimo_origem = ac.origem;
@@ -272,7 +289,7 @@ export async function salvar(db, b, usuario) {
   if (d.transportadora && (!d.transportador_id || (ant && ant.transportadora !== d.transportadora && +ant.transportador_id === d.transportador_id))) {
     const cad = (await db.query('SELECT bling_contato_id FROM transportadoras_cadastro WHERE nome = $1', [d.transportadora])).rows[0];
     d.transportador_id = cad && cad.bling_contato_id ? +cad.bling_contato_id : (ant && ant.transportadora === d.transportadora ? d.transportador_id : null);
-  }
+  } else if (!d.transportadora && d.transportador_id) d.transportadora = await nomeTransportadora(db, d.transportador_id);
   const cols = Object.keys(d);
   const vals = cols.map((k) => (k === 'itens' ? JSON.stringify(d[k]) : d[k]));
   let id = id0;
@@ -455,12 +472,14 @@ export async function trazerDoBling(env, db, id, usuario, fetchImpl = fetch) {
   const token = await tokenValido(env, db, fetchImpl);
   const b = await lerPropostaBling(token, p.bling_id, fetchImpl);
   const d = deBling(b);
-  const ac = await pctDoCliente(db, d.contato_id);
+  const ac = p.acrescimo_origem === 'manual' ? { pct: +p.acrescimo_pct || 0, origem: 'manual' } : await pctDoCliente(db, d.contato_id);
   await db.query(`UPDATE propostas_app SET frete_original = $17, acrescimo_pct = $18, acrescimo_origem = $19, data = $2, contato_id = $3, cliente = $4, documento = $5, itens = $6, desconto = $7, frete = $8,
                     transportador_id = $9, observacoes = $10, observacao_interna = $11, aos_cuidados_de = $12, bling_numero = $13, bling_total = $14,
                     enviado_hash = $15, enviado_em = now(), pendente = false, atualizado_em = now(), atualizado_por = $16 WHERE id = $1`,
   [id, d.data, d.contato_id, d.cliente, d.documento, JSON.stringify(d.itens), d.desconto, d.frete, d.transportador_id, d.observacoes,
     d.observacao_interna, d.aos_cuidados_de, d.bling_numero, d.bling_total, impressao(b), usuario, r2(d.frete / (1 + ac.pct / 100)), ac.pct, ac.origem]);
+  const nt = await nomeTransportadora(db, d.transportador_id);
+  if (nt) await db.query('UPDATE propostas_app SET transportadora = $2 WHERE id = $1 AND transportadora IS DISTINCT FROM $2', [id, nt]);
   return obter(db, id);
 }
 
@@ -481,5 +500,7 @@ export async function abrirDoBling(env, db, numero, usuario, fetchImpl = fetch) 
      VALUES ($17,$18,$19,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,false,$12,$13,$14,now(),$15,false,$16,$16) RETURNING id`,
   [d.data, d.contato_id, d.cliente, d.documento, JSON.stringify(d.itens), d.desconto, d.frete, d.transportador_id, d.observacoes,
     d.observacao_interna, d.aos_cuidados_de, r.rows[0].id, d.bling_numero, d.bling_total, impressao(b), usuario, r2(d.frete / (1 + ac.pct / 100)), ac.pct, ac.origem]);
+  const nt = await nomeTransportadora(db, d.transportador_id);
+  if (nt) await db.query('UPDATE propostas_app SET transportadora = $2 WHERE id = $1', [ins.rows[0].id, nt]);
   return obter(db, ins.rows[0].id);
 }

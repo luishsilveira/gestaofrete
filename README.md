@@ -250,3 +250,4 @@ Depois abra http://localhost:8000
 - Depois do pedido, a proposta não pode mais ser alterada aqui; não gera dois pedidos para a mesma proposta (trava contra clique duplo).
 - Modo de teste: só a proposta de teste ou uma criada aqui com a marca [TESTE] gera pedido (o pedido também leva a marca). Permissão `acao.pedido_gerar`. Código em `src/pedidoApp.js`.
 - O aplicativo do Bling precisa do escopo de gravação de Pedidos de Venda.
+- Tela da proposta (16/12/2026): a transportadora é escolhida numa lista (primeiro as da cotação, com valor; depois as demais, sem valor cotado); o código do transportador no Bling não aparece (vem do cadastro da transportadora). O acréscimo pode ser ajustado na proposta (origem "manual", recalcula o cobrado na hora) e há o link para voltar ao % do cliente/padrão.

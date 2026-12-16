@@ -234,5 +234,25 @@ psql(`INSERT INTO propostas_bling (id, numero, data, documento, valor_produtos) 
 r = await api(`/api/bling/cadeia/lista?busca=${propostas[blingPid].numero}`);
 t('Proposta → Pedido → Nota: ligação confirmada pelo par gravado', r.status === 200 && r.j.linhas[0].pedido && r.j.linhas[0].pedido.numero === String(5000 + proximoPed) && r.j.linhas[0].ligacao === 'confirmada');
 
+// ---------- acréscimo ajustado na proposta e transportadora pelo código do Bling
+await api('/api/bling/envio-config', 'POST', { modo: 'teste', numero_teste: '159504' });
+r = await api('/api/propostas-app', 'POST', { ...loc, frete_original: 100, transportadora: 'Braspress' });
+const id5 = r.j.id;
+t('padrão sem ajuste', +r.j.frete === 110 && r.j.acrescimo_origem === 'padrao' && +r.j.transportador_id === 9988);
+r = await api('/api/propostas-app', 'POST', { ...r.j, acrescimo_origem: 'manual', acrescimo_pct: '15,5' });
+t('acréscimo ajustado recalcula o cobrado', +r.j.frete === 115.5 && +r.j.acrescimo_pct === 15.5 && r.j.acrescimo_origem === 'manual');
+r = await api('/api/propostas-app', 'POST', { ...r.j, frete_original: 200 });
+t('ajuste mantido ao mudar o original', +r.j.frete === 231 && r.j.acrescimo_origem === 'manual');
+r = await api('/api/propostas-app', 'POST', { ...r.j, acrescimo_origem: 'manual', acrescimo_pct: '0' });
+t('ajuste 0%: cobrado = original', +r.j.frete === 200);
+r = await api('/api/propostas-app', 'POST', { ...r.j, acrescimo_origem: 'padrao' });
+t('voltar à regra', +r.j.frete === 220 && r.j.acrescimo_origem === 'padrao');
+r = await api('/api/propostas-app', 'POST', { ...r.j, acrescimo_origem: 'manual', acrescimo_pct: '600' });
+t('recusa acréscimo fora de 0–500', r.status === 400);
+r = await api('/api/propostas-app', 'POST', { ...loc, transportadora: null, transportador_id: 9988 });
+t('transportadora pelo código do Bling', r.j.transportadora === 'Braspress');
+r = await api('/api/propostas-app/transportadoras');
+t('lista de transportadoras do cadastro', r.j.transportadoras.some((x) => x.nome === 'Braspress' && x.tem_bling));
+
 console.log(`\n${ok} ok, ${fail} falha(s)`);
 process.exit(fail ? 1 : 0);

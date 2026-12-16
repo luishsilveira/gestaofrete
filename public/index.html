@@ -248,13 +248,12 @@
 <div id="pa_cot_res"></div>
 <h3>Frete escolhido</h3>
 <div class="mkt-filtros">
-<div><label>Transportadora</label><input id="pa_transp"></div>
+<div style="min-width:280px"><label>Transportadora</label><select id="pa_transp"></select><div class="small" id="pa_transp_info"></div></div>
 <div><label>Prazo</label><input id="pa_prazo" style="width:110px"></div>
 <div><label>Valor original (R$)</label><input id="pa_forig" inputmode="decimal" style="width:120px" title="Valor da transportadora. Se negociou um valor melhor (ex.: por telefone), altere aqui."></div>
-<div><label>Acréscimo</label><div id="pa_pct" class="pa-campo"></div></div>
+<div><label>Acréscimo (%)</label><input id="pa_pct" inputmode="decimal" style="width:90px;text-align:right"><div class="small" id="pa_pct_info"></div></div>
 <div><label>Valor cobrado (R$)</label><div id="pa_fcob" class="pa-campo"></div></div>
 <div><label>Desconto (R$)</label><input id="pa_desc" inputmode="decimal" style="width:110px"></div>
-<div><label>Cód. transportador no Bling</label><input id="pa_transp_id" inputmode="numeric" style="width:130px"></div>
 </div>
 <div class="small" id="pa_neg"></div>
 <details id="pa_hist" class="pa-hist"><summary><b>Histórico de cotações desta proposta</b> <span id="pa_hist_n"></span></summary><div id="pa_hist_out"></div></details>
