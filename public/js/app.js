@@ -1083,12 +1083,12 @@ function baixarXLSX(nome,planilhas){
   baixarArquivo(nome,new Blob([...partes,...central,new Uint8Array(fim.buffer)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
 }
 document.querySelectorAll('#mkt [data-dias]').forEach(b=>b.onclick=()=>{ $('m_de').value=diasAtras(+b.dataset.dias); $('m_ate').value=hojeISO(); carregarMkt(); });
-['m_de','m_ate','m_canal','m_ipi','m_base'].forEach(id=>$(id).addEventListener('change',()=>carregarMkt()));
+['m_de','m_ate','m_canal','m_ipi','m_base','m_nf'].forEach(id=>$(id).addEventListener('change',()=>carregarMkt()));
 $('m_fixos_btn').onclick=()=>{ $('m_fixos').classList.toggle('hide'); if(!$('m_fixos').classList.contains('hide')) carregarFixos(); };
 async function carregarMkt(){
   if(!$('m_de').value){ $('m_de').value=diasAtras(30); $('m_ate').value=hojeISO(); }
   $('m_out').innerHTML='<div class="card small">Calculando…</div>';
-  try{ const q=new URLSearchParams({de:$('m_de').value,ate:$('m_ate').value,canal:$('m_canal').value,ipi:$('m_ipi').checked?'1':'0',base:$('m_base').value});
+  try{ const q=new URLSearchParams({de:$('m_de').value,ate:$('m_ate').value,canal:$('m_canal').value,ipi:$('m_ipi').checked?'1':'0',base:$('m_base').value,nf:$('m_nf').value}); $('m_nf').disabled=$('m_base').value==='nota';
     MKT=await api('/api/marketplace?'+q); desenharMkt(); }
   catch(e){ $('m_out').innerHTML='<div class="card small err">Erro: '+esc(e.message)+'</div>'; }
 }

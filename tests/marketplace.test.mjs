@@ -24,7 +24,7 @@ INSERT INTO pedidos_bling (id, numero, numero_loja, data, canal, cliente, valor_
 INSERT INTO pedido_itens (doc_id, seq, produto_id, codigo, descricao, quantidade, valor, valor_total) VALUES
  (102,1,503,'D16-50','Kit',1,95.88,95.88),(103,1,503,'D16-50','Kit',1,95.88,95.88),(103,2,504,'AVULSO','Avulso',2,12,24),(104,1,501,'D110160','Tubo',1000,1.18,1180),(105,1,503,'D16-50','Kit',1,125.41,125.41);
 `);
-let r = await api('/api/marketplace?ipi=1'); // descontar IPI é opcional (desmarcado por padrão)
+let r = await api('/api/marketplace?nf=todos&ipi=1'); // descontar IPI é opcional (desmarcado por padrão)
 const p102 = r.j.pedidos.find((p) => p.numero === '3552');
 const p3510 = r.j.pedidos.find((p) => p.numero === '3510');
 t('3510: vendido = valor base 116; líquido 79,23 como no Bling', p3510.total === 116 && p3510.liquido === 79.23 && p3510.total_bling === 129.49);
@@ -39,7 +39,7 @@ t('sugere o lacre', r.j.sugestoes.some((s) => s.termo === 'LACRE'));
 psql(`INSERT INTO produtos_bling (id, codigo, nome, formato, preco, peso_bruto) VALUES (506, null, 'KIT LACRE FRONTEC BRANCO', 'S', 0.18, 0);`);
 r = await api('/api/marketplace/fixos', 'POST', { fixos: [{ termo: 'kit lacre frontec', valor: '0,18' }, { termo: 'NAOEXISTE', valor: 1 }] });
 t('fixo por parte do nome pega as variações (com e sem código)', r.j.fixos[0].produtos.map((p) => p.id).sort().join() === '502,506' && r.j.fixos[1].produtos.length === 0);
-r = await api('/api/marketplace?ipi=1');
+r = await api('/api/marketplace?nf=todos&ipi=1');
 const c102 = r.j.pedidos.find((p) => p.numero === '3552').componentes;
 const lacre = c102.find((c) => c.codigo === 'LACRE'), tubo = c102.find((c) => c.codigo === 'D110160');
 t('lacre: 50 × R$ 0,18 = R$ 9,00', lacre.valor === 9 && lacre.rateio === 'fixo');
@@ -66,7 +66,7 @@ t('por anúncio: kit com 2 vendas', r.j.anuncios.find((a) => a.codigo === 'D16-5
   t('resumo: recebido por kg sem os lacres', Math.abs(r.j.resumo.fixo - vFx) < 0.01 && Math.abs(r.j.resumo.pesoVar - pVar) < 0.001
     && Math.abs(r.j.resumo.porKg - (r.j.resumo.base - r.j.resumo.fixo) / r.j.resumo.pesoVar) < 0.001);
 }
-r = await api('/api/marketplace?ipi=0');
+r = await api('/api/marketplace?nf=todos&ipi=0');
 t('sem descontar IPI', r.j.pedidos.find((p) => p.numero === '3552').base === 62.97);
 // base nota fiscal: só pedidos com NF autorizada, pela data de emissão da NF
 psql(`INSERT INTO notas_bling (id, numero, serie, data_emissao, situacao, valor_nota) VALUES
@@ -78,12 +78,16 @@ r = await api('/api/marketplace?base=nota&de=2026-01-01&ate=2100-01-01');
 t('base nota: aviso dos pedidos sem NF', r.j.avisos.some((x) => /sem nota fiscal vinculada/.test(x)) && r.j.avisos.some((x) => /Base: notas fiscais/.test(x)));
 r = await api('/api/marketplace?base=nota&de=2026-02-01&ate=2026-02-28');
 t('base nota: fora do mês da emissão', r.j.resumo.pedidos === 0);
-r = await api('/api/marketplace?de=2000-01-01&ate=2100-01-01');
+r = await api('/api/marketplace?nf=todos&de=2000-01-01&ate=2100-01-01');
 t('base pedido (padrão) continua igual', r.j.base === 'pedido' && r.j.resumo.pedidos === 3);
-r = await api('/api/marketplace?canal=marketplace&de=2000-01-01&ate=lixo');
+r = await api('/api/marketplace?de=2000-01-01&ate=2100-01-01');
+t('padrão: só pedidos com nota (autorizada)', r.j.nf === 'com' && r.j.resumo.pedidos === 1 && r.j.pedidos[0].numero === '3552' && r.j.avisos.some((x) => /sem nota fiscal \(ou com a nota cancelada\) ficaram de fora/.test(x)));
+r = await api('/api/marketplace?nf=sem&de=2000-01-01&ate=2100-01-01');
+t('só pedidos sem nota (inclui NF cancelada)', r.j.resumo.pedidos === 2 && !r.j.pedidos.some((p) => p.numero === '3552'));
+r = await api('/api/marketplace?nf=todos&canal=marketplace&de=2000-01-01&ate=lixo');
 t('todos marketplaces e datas inválidas', r.status === 200 && r.j.resumo.pedidos === 3);
 psql(`UPDATE produtos_bling SET peso_bruto = 0 WHERE id = 502; UPDATE app_config SET valor = '[]' WHERE chave = 'valores_fixos';`);
-r = await api('/api/marketplace?ipi=1');
+r = await api('/api/marketplace?nf=todos&ipi=1');
 const c3510 = r.j.pedidos.find((p) => p.numero === '3510').componentes;
 t('lacre sem peso e sem valor fixo: fica com zero, tubo com tudo, aviso', c3510.find((c) => c.codigo === 'LACRE').valor === 0 && c3510.find((c) => c.codigo === 'LACRE').rateio === 'sem peso'
   && c3510.find((c) => c.codigo === 'D110160').valor === 75.15 && r.j.avisos.some((a) => /Sem peso cadastrado.*LACRE/.test(a)));
