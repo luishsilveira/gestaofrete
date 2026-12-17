@@ -737,7 +737,7 @@ async function imprimirPA(){
   const dias=diasCond(d.condicao_pagamento), cond=dias&&dias!=='erro'?(dias.length===1&&dias[0]===0?'À vista':dias.join('/')+' dias'):'';
   const obs=String(d.observacoes||'').split(/\r?\n/).filter(l=>!l.trim().startsWith('Condição de pagamento:')).join('\n').trim();
   const num=PA.bling_numero?PA.bling_numero:`${PA.id||''} (rascunho)`;
-  const linhaIt=(i,k)=>`<tr><td>${k+1}</td><td>${e(i.codigo||'')}</td><td>${e(i.descricao||'')}</td><td>${e(i.unidade||'')}</td><td class="n">${n4(i.quantidade)}</td><td class="n">${n4(i.valor)}</td><td class="n">${i.aliquota_ipi!=null?String(i.aliquota_ipi).replace('.',',')+'%':'—'}</td><td class="n">${n2(tot(i))}</td></tr>`;
+  const linhaIt=(i,k)=>`<tr><td>${k+1}</td><td>${e(i.codigo||'')}</td><td>${e(i.descricao||'')}</td><td>${e(i.unidade||'')}</td><td class="n">${n4(i.quantidade)}</td><td class="n">${n4(i.valor)}</td><td class="n">${n2(tot(i))}</td></tr>`;
   const html=`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Proposta ${e(num)} – ${e(d.cliente||'')}</title><style>
   @page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#1b2430;font-size:11.5px;margin:0}
   .cab{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #9cc01c;padding-bottom:10px;margin-bottom:12px}
@@ -759,7 +759,7 @@ async function imprimirPA(){
     <div><span class="lb">Endereço:</span> ${e(endCli||'—')}</div><div><span class="lb">Cidade/UF:</span> ${e(cidCli||'—')}${cepCli?' · CEP '+e(fmtCep(+String(cepCli).replace(/\D/g,''))):''}</div>
     ${cli.email||cli.telefone?`<div><span class="lb">Contato:</span> ${[cli.telefone,cli.email].filter(Boolean).map(e).join(' · ')}</div>`:''}${d.aos_cuidados_de?`<div><span class="lb">Aos cuidados de:</span> ${e(d.aos_cuidados_de)}</div>`:''}
   </div></div>
-  <table><tr><th>#</th><th>Código</th><th>Descrição</th><th>Un</th><th class="n">Qtd</th><th class="n">Valor unit.</th><th class="n">IPI</th><th class="n">Total</th></tr>${it.map(linhaIt).join('')}</table>
+  <table><tr><th>#</th><th>Código</th><th>Descrição</th><th>Un</th><th class="n">Qtd</th><th class="n">Valor unit.</th><th class="n">Total</th></tr>${it.map(linhaIt).join('')}</table>
   <table class="tots"><tr><td>Produtos</td><td class="n">${brl(prod)}</td></tr>${desc?`<tr><td>Desconto</td><td class="n">− ${brl(desc)}</td></tr>`:''}<tr><td>IPI</td><td class="n">${brl(ipi)}</td></tr><tr><td>Frete</td><td class="n">${brl(frete)}</td></tr><tr class="t"><td>Total da proposta</td><td class="n">${brl(total)}</td></tr></table>
   <div class="g2"><div class="box"><h2>Frete</h2>${d.transportadora?`<div><span class="lb">Transportadora:</span> <b>${e(d.transportadora)}</b></div><div><span class="lb">Valor do frete:</span> ${brl(frete)}</div>`:'<div>A combinar</div>'}</div>
     <div class="box"><h2>Pagamento</h2>${cond||d.forma_pagamento?`${d.forma_pagamento?`<div><span class="lb">Forma:</span> <b>${e(d.forma_pagamento)}</b></div>`:''}${cond?`<div><span class="lb">Condição:</span> ${e(cond)}</div>`:''}`:'<div>A combinar</div>'}</div></div>
