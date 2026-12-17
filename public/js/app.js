@@ -476,9 +476,9 @@ function desenharItens(){
   const tb=$('pa_itens');
   tb.innerHTML=PA.itens.length?PA.itens.map((i,k)=>`<tr data-k="${k}"><td>${esc(i.codigo||'')}</td><td><input data-c="descricao" value="${esc(i.descricao||'')}"></td><td>${esc(i.unidade||'')}</td>
     <td class="num"><input class="num" data-c="quantidade" inputmode="decimal" value="${n4(i.quantidade)}"></td><td class="num"><input class="num" data-c="valor" inputmode="decimal" value="${n4(i.valor)}"></td>
-    <td class="num"><input class="num" data-c="desconto" inputmode="decimal" value="${n2(i.desconto)}"></td><td class="num" data-tot>${brl(r2p(i.quantidade*i.valor)-(+i.desconto||0))}</td>
-    <td><button class="btn btn2" data-rm title="Remover">✕</button></td></tr>`).join(''):'<tr><td colspan="8" class="small">Nenhum item. Busque um produto abaixo.</td></tr>';
-  tb.querySelectorAll('input').forEach(inp=>inp.onchange=()=>{ const k=+inp.closest('tr').dataset.k, c=inp.dataset.c; PA.itens[k][c]=c==='descricao'?inp.value:nBR(inp.value); setTimeout(desenharItens,0); });
+    <td class="num"><input class="num" data-c="desconto" inputmode="decimal" value="${n2(i.desconto)}"></td><td class="num"><input class="num" data-c="aliquota_ipi" inputmode="decimal" style="max-width:70px" value="${i.aliquota_ipi!=null?String(i.aliquota_ipi).replace('.',','):''}" placeholder="—"></td><td class="num" data-tot>${brl(r2p(i.quantidade*i.valor)-(+i.desconto||0))}</td>
+    <td><button class="btn btn2" data-rm title="Remover">✕</button></td></tr>`).join(''):'<tr><td colspan="9" class="small">Nenhum item. Busque um produto abaixo.</td></tr>';
+  tb.querySelectorAll('input').forEach(inp=>inp.onchange=()=>{ const k=+inp.closest('tr').dataset.k, c=inp.dataset.c; PA.itens[k][c]=c==='descricao'?inp.value:(c==='aliquota_ipi'&&!inp.value.trim()?null:nBR(inp.value)); setTimeout(desenharItens,0); });
   tb.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ PA.itens.splice(+b.closest('tr').dataset.k,1); setTimeout(desenharItens,0); });
   totaisPA(); estimarCarga();
 }
@@ -489,7 +489,7 @@ async function estimarCarga(){
   let peso=0, ipi=0, semPeso=0, semIpi=0;
   PA.itens.forEach(i=>{ const x=PA_INFO[i.produto_id]||{}; const tot=r2p(i.quantidade*i.valor)-(+i.desconto||0);
     if(x.peso>0) peso+=x.peso*(+i.quantidade||0); else semPeso++;
-    if(x.aliquota_ipi!=null) ipi+=tot*x.aliquota_ipi/100; else semIpi++; });
+    const al=i.aliquota_ipi!=null?+i.aliquota_ipi:x.aliquota_ipi; if(al!=null) ipi+=tot*al/100; else semIpi++; });
   const prod=r2p(PA.itens.reduce((s,i)=>s+r2p((+i.quantidade||0)*(+i.valor||0))-(+i.desconto||0),0));
   const nf=r2p(prod-nBR($('pa_desc').value)+ipi);
   PA._est={peso:Math.round(peso*1000)/1000,nf,ipi:r2p(ipi),semPeso,semIpi};
@@ -498,6 +498,7 @@ async function estimarCarga(){
   $('pa_carga').innerHTML=PA.itens.length?`Pelos itens: peso <b>${n3(PA._est.peso)} kg</b>${semPeso?` <span class="aviso">(${semPeso} item(ns) sem peso no Bling)</span>`:''} · NF <b>${brl(nf)}</b>${PA._est.ipi?` (com IPI estimado de ${brl(PA._est.ipi)})`:''}${semIpi?` <span class="small">· ${semIpi} item(ns) sem IPI conhecido</span>`:''}${PA_MANUAL.peso||PA_MANUAL.nf?' · <a href="#" id="pa_recalc">usar os valores dos itens</a>':''}`:'';
   const a=$('pa_recalc'); if(a) a.onclick=e=>{ e.preventDefault(); PA_MANUAL={peso:false,nf:false}; estimarCarga(); };
 }
+const ipiPA=()=>r2p(PA.itens.reduce((s,i)=>s+(i.aliquota_ipi!=null?(r2p((+i.quantidade||0)*(+i.valor||0))-(+i.desconto||0))*(+i.aliquota_ipi)/100:0),0));
 function totaisPA(){
   const prod=r2p(PA.itens.reduce((s,i)=>s+r2p((+i.quantidade||0)*(+i.valor||0))-(+i.desconto||0),0));
   const d=nBR($('pa_desc').value), orig=nBR($('pa_forig').value), pct=+PA.acrescimo_pct||0, cob=r2p(orig*(1+pct/100));
@@ -508,7 +509,8 @@ function totaisPA(){
   const neg=PA.frete_cotado!=null&&Math.abs(orig-PA.frete_cotado)>0.005;
   $('pa_neg').innerHTML=neg?`<span class="aviso">Valor negociado: cotado ${brl(+PA.frete_cotado)}, original ${brl(orig)} (${orig<PA.frete_cotado?'economia de '+brl(PA.frete_cotado-orig):'acima do cotado'}). Ao salvar, fica registrado na cotação (Divergências → "Desconto ou negociação").</span>`:(PA.frete_cotado!=null?`<span class="small">Valor cotado: ${brl(+PA.frete_cotado)}${PA.cotacao_online?' · nº da cotação na transportadora '+esc(PA.cotacao_online):''}</span>`:'');
   if($('pa_cond')) previaParcelas();
-  $('pa_tot').innerHTML=`<span>Produtos: <b>${brl(prod)}</b></span><span>Desconto: <b>${brl(d)}</b></span><span>Frete cobrado: <b>${brl(cob)}</b></span><span>Total sem impostos: <b>${brl(r2p(prod-d+cob))}</b></span>${PA.bling_total!=null?`<span>Total no Bling (com impostos): <b>${brl(+PA.bling_total)}</b></span>`:''}`;
+  const ipiT=ipiPA();
+  $('pa_tot').innerHTML=`<span>Produtos: <b>${brl(prod)}</b></span><span>Desconto: <b>${brl(d)}</b></span><span>IPI: <b>${brl(ipiT)}</b></span><span>Frete cobrado: <b>${brl(cob)}</b></span><span>Total com IPI: <b>${brl(r2p(prod-d+ipiT+cob))}</b></span>${PA.bling_total!=null?`<span>Total no Bling (com impostos): <b>${brl(+PA.bling_total)}</b></span>`:''}`;
 }
 function lerEditor(){
   return {...PA, data:$('pa_data').value, aos_cuidados_de:$('pa_aos').value.trim(), transportadora:PA.transportadora||null, prazo:$('pa_prazo').value.trim(),
@@ -559,7 +561,7 @@ function previaParcelas(){
   if(!d){ $('pa_parc').innerHTML=$('pa_forma').value?'<span class="small">Informe a condição em dias.</span>':''; return; }
   if(d==='erro'){ $('pa_parc').innerHTML='<span class="aviso">Use os dias separados por barra, em ordem crescente (ex.: 30/60/90), ou "à vista".</span>'; return; }
   const prod=r2p(PA.itens.reduce((s,i)=>s+r2p((+i.quantidade||0)*(+i.valor||0))-(+i.desconto||0),0));
-  const tot=PA.bling_total!=null&&!PA.pendente?+PA.bling_total:r2p(prod-nBR($('pa_desc').value)+r2p(nBR($('pa_forig').value)*(1+(+PA.acrescimo_pct||0)/100))+((PA._est&&PA._est.ipi)||0));
+  const tot=PA.bling_total!=null&&!PA.pendente?+PA.bling_total:r2p(prod-nBR($('pa_desc').value)+r2p(nBR($('pa_forig').value)*(1+(+PA.acrescimo_pct||0)/100))+ipiPA());
   const n=d.length, base=Math.floor(tot/n*100)/100, hoje=new Date(Date.now()-3*3600e3);
   const lin=d.map((x,i)=>`${n>1?(i+1)+"ª ":""}${brl(i===n-1?r2p(tot-base*(n-1)):base)} em ${new Date(hoje.getTime()+x*864e5).toLocaleDateString('pt-BR',{timeZone:'UTC'})}`);
   $('pa_parc').innerHTML=`${d.length===1&&d[0]===0?'À vista':n+'x'}: ${lin.join(' · ')}<br><span class="small">Estimativa sobre ${brl(tot)}. No pedido, as parcelas usam o total da proposta no Bling (com impostos), a partir da data do pedido. Na proposta, a condição sai nas observações.</span>`;
@@ -717,6 +719,64 @@ async function gerarPedidoPA(){
     catch(e){ $('pa_pconf').disabled=false; $('pa_status').innerHTML=`<span class="aviso">${esc(e.message)}</span>`; }
   };
 }
+
+// ----- impressão da proposta -----
+async function imprimirPA(){
+  const pw=window.open('','_blank'); if(!pw){ alert('O navegador bloqueou a janela de impressão. Libere pop-ups para este site.'); return; }
+  pw.document.write('<p style="font-family:sans-serif">Preparando a proposta…</p>');
+  const d=lerEditor();
+  let cfg={}, cli={};
+  try{ cfg=await api('/api/propostas-app/impressao'); }catch(e){}
+  if(d.contato_id){ try{ cli=await api('/api/propostas-app/cliente?id='+d.contato_id); }catch(e){} }
+  const e=esc, it=d.itens||[], tot=i=>r2p((+i.quantidade||0)*(+i.valor||0))-(+i.desconto||0);
+  const prod=r2p(it.reduce((s,i)=>s+tot(i),0)), ipi=ipiPA(), desc=+d.desconto||0, frete=r2p((+d.frete_original||0)*(1+(+d.acrescimo_pct||0)/100));
+  const total=r2p(prod-desc+ipi+frete);
+  const ce=cli.endereco||{}, endCli=[ce.endereco&&(ce.endereco+(ce.numero?', '+ce.numero:'')),ce.complemento,ce.bairro].filter(Boolean).join(' – ');
+  const cidCli=[cli.cidade||PA.cidade,cli.uf||PA.uf].filter(Boolean).join('/'), cepCli=cli.cep||d.cep;
+  const dias=diasCond(d.condicao_pagamento), cond=dias&&dias!=='erro'?(dias.length===1&&dias[0]===0?'À vista':dias.join('/')+' dias'):'';
+  const obs=String(d.observacoes||'').split(/\r?\n/).filter(l=>!l.trim().startsWith('Condição de pagamento:')).join('\n').trim();
+  const num=PA.bling_numero?PA.bling_numero:`${PA.id||''} (rascunho)`;
+  const linhaIt=(i,k)=>`<tr><td>${k+1}</td><td>${e(i.codigo||'')}</td><td>${e(i.descricao||'')}</td><td>${e(i.unidade||'')}</td><td class="n">${n4(i.quantidade)}</td><td class="n">${n4(i.valor)}</td><td class="n">${+i.desconto?n2(i.desconto):'—'}</td><td class="n">${i.aliquota_ipi!=null?String(i.aliquota_ipi).replace('.',',')+'%':'—'}</td><td class="n">${n2(tot(i))}</td></tr>`;
+  const html=`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Proposta ${e(num)} – ${e(d.cliente||'')}</title><style>
+  @page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#1b2430;font-size:11.5px;margin:0}
+  .cab{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #9cc01c;padding-bottom:10px;margin-bottom:12px}
+  .logo{background:#0a2036;border-radius:8px;padding:10px 14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.logo img{height:40px;display:block}th,tr:nth-child(even) td,.cab{-webkit-print-color-adjust:exact;print-color-adjust:exact}.emp{text-align:right;font-size:10.5px;line-height:1.45;color:#3a4552}.emp b{font-size:12px;color:#0a2036}
+  h1{font-size:17px;margin:0;color:#0a2036}.tit{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 10px}
+  .box{border:1px solid #d7dde4;border-radius:6px;padding:8px 10px;margin-bottom:10px}.box h2{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#15406c;margin:0 0 5px}
+  .g2{display:grid;grid-template-columns:1fr 1fr;gap:2px 18px}.lb{color:#6b7684}
+  table{width:100%;border-collapse:collapse;margin-bottom:10px}th{background:#0a2036;color:#fff;font-weight:600;font-size:10px;text-align:left;padding:5px 6px}
+  td{padding:5px 6px;border-bottom:1px solid #e3e7ec;vertical-align:top}.n{text-align:right;white-space:nowrap}tr:nth-child(even) td{background:#f7f9fb}
+  .tots{margin-left:auto;width:290px}.tots td{border:0;padding:3px 6px}.tots .t td{border-top:2px solid #0a2036;font-weight:700;font-size:13px;padding-top:6px}
+  .obs{white-space:pre-wrap}.rod{margin-top:16px;font-size:10px;color:#6b7684;border-top:1px solid #d7dde4;padding-top:8px;white-space:pre-wrap}
+  .ass{margin-top:40px;display:flex;justify-content:space-between;gap:40px}.ass div{flex:1;border-top:1px solid #1b2430;text-align:center;padding-top:4px;font-size:10px}
+  @media print{.noprint{display:none}}</style></head><body>
+  <div class="noprint" style="text-align:right;margin:8px 0"><button onclick="print()">Imprimir / salvar PDF</button></div>
+  <div class="cab"><div class="logo"><img src="${location.origin}/img/logo.png" alt="Proloplast"></div><div class="emp"><b>${e(cfg.razao_social||'')}</b><br>CNPJ ${e(cfg.cnpj||'')}${cfg.ie?' · IE '+e(cfg.ie):''}<br>${e(cfg.endereco||'')}<br>${[cfg.telefone,cfg.email,cfg.site].filter(Boolean).map(e).join(' · ')}</div></div>
+  <div class="tit"><h1>Proposta comercial nº ${e(num)}</h1><span>Data: <b>${dataBR(d.data)}</b></span></div>
+  <div class="box"><h2>Cliente</h2><div class="g2">
+    <div><span class="lb">Nome:</span> <b>${e(d.cliente||'')}</b></div><div><span class="lb">CPF/CNPJ:</span> ${e(cli.documento||d.documento||'')}</div>
+    <div><span class="lb">Endereço:</span> ${e(endCli||'—')}</div><div><span class="lb">Cidade/UF:</span> ${e(cidCli||'—')}${cepCli?' · CEP '+e(fmtCep(+String(cepCli).replace(/\D/g,''))):''}</div>
+    ${cli.email||cli.telefone?`<div><span class="lb">Contato:</span> ${[cli.telefone,cli.email].filter(Boolean).map(e).join(' · ')}</div>`:''}${d.aos_cuidados_de?`<div><span class="lb">Aos cuidados de:</span> ${e(d.aos_cuidados_de)}</div>`:''}
+  </div></div>
+  <table><tr><th>#</th><th>Código</th><th>Descrição</th><th>Un</th><th class="n">Qtd</th><th class="n">Valor unit.</th><th class="n">Desconto</th><th class="n">IPI</th><th class="n">Total</th></tr>${it.map(linhaIt).join('')}</table>
+  <table class="tots"><tr><td>Produtos</td><td class="n">${brl(prod)}</td></tr>${desc?`<tr><td>Desconto</td><td class="n">− ${brl(desc)}</td></tr>`:''}<tr><td>IPI</td><td class="n">${brl(ipi)}</td></tr><tr><td>Frete</td><td class="n">${brl(frete)}</td></tr><tr class="t"><td>Total da proposta</td><td class="n">${brl(total)}</td></tr></table>
+  <div class="g2"><div class="box"><h2>Frete</h2>${d.transportadora?`<div><span class="lb">Transportadora:</span> <b>${e(d.transportadora)}</b></div>${d.prazo?`<div><span class="lb">Prazo de entrega:</span> ${e(/^\d+$/.test(d.prazo)?fp(+d.prazo):d.prazo)}</div>`:''}<div><span class="lb">Valor do frete:</span> ${brl(frete)}</div>`:'<div>A combinar</div>'}</div>
+    <div class="box"><h2>Pagamento</h2>${cond||d.forma_pagamento?`${d.forma_pagamento?`<div><span class="lb">Forma:</span> <b>${e(d.forma_pagamento)}</b></div>`:''}${cond?`<div><span class="lb">Condição:</span> ${e(cond)}</div>`:''}`:'<div>A combinar</div>'}</div></div>
+  ${obs?`<div class="box"><h2>Observações</h2><div class="obs">${e(obs)}</div></div>`:''}
+  ${cfg.rodape?`<div class="rod">${e(cfg.rodape)}</div>`:''}
+  <div class="ass"><div>${e(cfg.razao_social||'')}</div><div>De acordo – ${e(d.cliente||'cliente')}</div></div>
+  <script>window.addEventListener('load',()=>setTimeout(()=>{ try{ window.focus(); window.print(); }catch(_){} },400));<\/script>
+  </body></html>`;
+  // página da impressão como blob (mesma origem): a logo e os estilos carregam normalmente
+  pw.location.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+}
+$('pa_imprimir').onclick=imprimirPA;
+// configuração da impressão (Empresa remetente)
+const IM_CAMPOS=['razao_social','cnpj','ie','endereco','telefone','email','site','rodape'];
+async function carregarImpressaoCfg(){ try{ const c=await api('/api/config/impressao'); IM_CAMPOS.forEach(k=>$('im_'+k).value=c[k]||''); }catch(e){ $('im_status').innerHTML=`<span class="err">${esc(e.message)}</span>`; } }
+$('im_salvar').onclick=async()=>{ $('im_status').textContent='Salvando…';
+  try{ const c=await api('/api/config/impressao',jsonPost(Object.fromEntries(IM_CAMPOS.map(k=>[k,$('im_'+k).value])))); IM_CAMPOS.forEach(k=>$('im_'+k).value=c[k]||''); $('im_status').innerHTML='<span class="ok-txt">Salvo.</span>'; }
+  catch(e){ $('im_status').innerHTML=`<span class="err">${esc(e.message)}</span>`; } };
 $('pa_pedido').onclick=gerarPedidoPA;
 // pedido apagado no Bling: desfaz o vínculo e libera a proposta
 async function verificarPedidoPA(){ const id=PA.id;
@@ -793,7 +853,8 @@ $('pa_cli_novo').onclick=e=>{ e.preventDefault(); if(PA) formClienteNovo(); };
 $('pa_cli').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); buscaCli(); } };
 const buscaProd=caixaBusca($('pa_prod'),$('pa_prod_res'),async q=>(await api('/api/propostas-app/produtos?q='+encodeURIComponent(q))).produtos,
   p=>`<b>${esc(p.codigo||'')}</b> ${esc(p.nome||'')} <span class="small">${p.preco!=null?brl(+p.preco):''} ${esc(p.unidade||'')}</span>`,
-  p=>{ PA.itens.push({produto_id:p.id,codigo:p.codigo,descricao:p.nome,unidade:p.unidade,quantidade:1,valor:+p.preco||0,desconto:0}); desenharItens(); });
+  async p=>{ let ipi=null; try{ const r=await api('/api/propostas-app/produtos-info?ids='+p.id); const x=r.produtos[0]; if(x){ PA_INFO[p.id]=x; ipi=x.aliquota_ipi; } }catch(e){}
+    PA.itens.push({produto_id:p.id,codigo:p.codigo,descricao:p.nome,unidade:p.unidade,quantidade:1,valor:+p.preco||0,desconto:0,aliquota_ipi:ipi}); desenharItens(); });
 let paT=null; $('pa_prod').oninput=()=>{ clearTimeout(paT); paT=setTimeout(buscaProd,300); };
 $('pa_prod').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); clearTimeout(paT); buscaProd(); } };
 document.addEventListener('click',e=>{ if(!e.target.closest('.pa-res')&&!['pa_prod','pa_cli','ac_cli'].includes(e.target.id)){ ['pa_prod_res','pa_cli_res','ac_cli_res'].forEach(i=>$(i).classList.add('hide')); } });
@@ -1254,6 +1315,7 @@ function formCredencial(t,e){
 // ---------- Configurações: empresa remetente ----------
 async function carregarConfig(){
   $('c_status').textContent='';
+  carregarImpressaoCfg();
   try{ const c=await api('/api/config'); preencherConfig(c); }catch(e){ $('c_info').innerHTML='<span class="err">'+esc(e.message)+'</span>'; }
 }
 function preencherConfig(c){

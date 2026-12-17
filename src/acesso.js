@@ -128,6 +128,7 @@ const REGRAS = [
   [/^\/api\/online\/status$/, null],
   [/^\/api\/marketplace\/fixos$/, { GET: 'menu.mkt', POST: ['menu.mkt', 'acao.configuracoes'] }],
   [/^\/api\/marketplace/, 'menu.mkt'],
+  [/^\/api\/config\/impressao$/, { GET: 'menu.cfg', POST: ['menu.cfg', 'acao.configuracoes'] }],
   [/^\/api\/config$/, { GET: 'menu.cfg', POST: ['menu.cfg', 'acao.configuracoes'] }],
 ];
 export function permissaoDaRota(caminho, metodo) {

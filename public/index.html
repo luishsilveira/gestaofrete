@@ -234,7 +234,7 @@
 <div><label>Aos cuidados de</label><input id="pa_aos" maxlength="200"></div>
 </div>
 <h3>Itens</h3>
-<table class="pa-itens"><thead><tr><th>Código</th><th>Descrição</th><th>Un</th><th class="num">Qtd</th><th class="num">Valor unit.</th><th class="num">Desconto</th><th class="num">Total</th><th></th></tr></thead><tbody id="pa_itens"></tbody></table>
+<table class="pa-itens"><thead><tr><th>Código</th><th>Descrição</th><th>Un</th><th class="num">Qtd</th><th class="num">Valor unit.</th><th class="num">Desconto</th><th class="num">IPI %</th><th class="num">Total</th><th></th></tr></thead><tbody id="pa_itens"></tbody></table>
 <div style="position:relative;max-width:520px;margin-top:8px"><input id="pa_prod" placeholder="+ adicionar produto: código ou nome (produtos importados do Bling)" autocomplete="off"><div id="pa_prod_res" class="pa-res hide"></div></div>
 <h3>Cotação do frete</h3>
 <div class="mkt-filtros">
@@ -273,6 +273,7 @@
 <button class="btn" id="pa_enviar" data-perm="acao.proposta_criar">Salvar e enviar ao Bling</button>
 <button class="btn hide" id="pa_pedido" data-perm="acao.pedido_gerar">Gerar pedido no Bling</button>
 <button class="btn btn2 hide" id="pa_trazer" data-perm="acao.proposta_criar">Trazer a versão do Bling</button>
+<button class="btn btn2" id="pa_imprimir">Imprimir</button>
 <button class="btn btn2 hide" id="pa_excluir">Excluir rascunho</button>
 <span class="small" id="pa_status"></span>
 </div>
@@ -345,6 +346,17 @@
 <label>CEP de origem</label><input id="c_cep" inputmode="numeric" maxlength="9">
 <p class="small" id="c_info"></p>
 <button class="btn" id="c_salvar" data-perm="acao.configuracoes">Salvar</button> <span class="small" id="c_status"></span>
+</div>
+<div class="card" style="max-width:640px">
+<h2>Impressão da proposta</h2>
+<p class="small">Dados da empresa no cabeçalho da proposta impressa (tela Propostas → Imprimir) e o texto do rodapé.</p>
+<label>Razão social</label><input id="im_razao_social">
+<div class="row2"><div><label>CNPJ</label><input id="im_cnpj"></div><div><label>Inscrição estadual</label><input id="im_ie"></div></div>
+<label>Endereço</label><input id="im_endereco">
+<div class="row2"><div><label>Telefone</label><input id="im_telefone"></div><div><label>E-mail</label><input id="im_email"></div></div>
+<label>Site</label><input id="im_site">
+<label>Rodapé (condições gerais, validade…)</label><textarea id="im_rodape" rows="3" style="width:100%;box-sizing:border-box;font-family:inherit"></textarea>
+<div style="margin-top:10px"><button class="btn" id="im_salvar" data-perm="acao.configuracoes">Salvar</button> <span class="small" id="im_status"></span></div>
 </div>
 </section>
 

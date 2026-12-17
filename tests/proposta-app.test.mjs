@@ -320,6 +320,29 @@ t('pedido apagado: desfaz o vínculo', r.status === 200 && r.j.removido && r.j.p
 r = await api('/api/propostas-app', 'POST', { ...r.j.proposta, frete_original: 77 });
 t('proposta liberada para alterar', r.status === 200 && +r.j.frete_original === 77);
 
+// ---------- IPI por item, transportador com nome, impressão
+psql(`UPDATE transportadoras_cadastro SET bling_contato_nome = 'BRASPRESS TRANSPORTES URGENTES' WHERE nome = 'Braspress';
+      INSERT INTO transportadoras_cadastro (nome) VALUES ('Expresso São Miguel') ON CONFLICT DO NOTHING;`);
+r = await api('/api/propostas-app', 'POST', { ...loc, itens: [{ ...loc.itens[0], aliquota_ipi: '6,5'.replace(',', '.') }], frete_original: 100, transportadora: 'Braspress', transportador_id: null });
+t('IPI por item salvo e no total', r.j.itens[0].aliquota_ipi === 6.5 && r.j.ipi === 13 && r.j.total === r.j.produtos - r.j.desconto + 13 + +r.j.frete);
+const idI = r.j.id;
+r = await api(`/api/propostas-app/${idI}/enviar`, 'POST', {});
+let pI = chamadas.filter((x) => x.m === 'POST').pop().b;
+t('IPI do item vai para o Bling', pI.itens[0].aliquotaIPI === 6.5);
+t('transportador vai com código e nome', pI.transporte.contato.id === 9988 && pI.transporte.contato.nome === 'BRASPRESS TRANSPORTES URGENTES');
+t('IPI volta do Bling para a tela', r.j.proposta.itens[0].aliquota_ipi === 6.5);
+r = await api('/api/propostas-app', 'POST', { ...loc, frete_original: 90, transportadora: 'Expresso São Miguel', transportador_id: null });
+const idSM = r.j.id;
+r = await api(`/api/propostas-app/${idSM}/previa`);
+t('aviso: transportadora sem contato do Bling', r.j.avisos.some((a) => a.includes('Expresso São Miguel') && a.includes('não tem o contato')));
+r = await api(`/api/propostas-app/${idSM}/enviar`, 'POST', {});
+pI = chamadas.filter((x) => x.m === 'POST').pop().b;
+t('sem contato: vai o nome da transportadora', pI.transporte.contato && pI.transporte.contato.nome === 'Expresso São Miguel' && !('id' in pI.transporte.contato));
+r = await api('/api/propostas-app/impressao');
+t('dados de impressão padrão', r.status === 200 && r.j.cnpj === '12.995.553/0001-00');
+r = await api('/api/config/impressao', 'POST', { ...r.j, telefone: '(51) 9999-0000' });
+t('salva dados de impressão', r.status === 200 && r.j.telefone === '(51) 9999-0000' && (await api('/api/propostas-app/impressao')).j.telefone === '(51) 9999-0000');
+
 // ---------- cadastro de cliente novo
 const { cpfValido, cnpjValido } = await import('../src/clienteApp.js');
 t('valida CPF e CNPJ', cpfValido('529.982.247-25') && !cpfValido('529.982.247-24') && cnpjValido('11.222.333/0001-81') && !cnpjValido('11.222.333/0001-82'));

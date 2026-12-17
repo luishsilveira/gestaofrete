@@ -85,8 +85,8 @@ export function corpoPedido(prop, modelo, { data = hojeSP(), teste = false, cond
   const fpc = tp.fretePorConta ?? tm.fretePorConta;
   if (fpc != null) c.transporte.fretePorConta = fpc;
   c.transporte.frete = r2(tp.frete);
-  const tid = idDe(tp[chaveTr(tp)]);
-  if (tid) c.transporte[chaveTr(tm)] = { id: tid };
+  const trp = tp[chaveTr(tp)], tid = idDe(trp), tnome = trp && typeof trp === 'object' ? trp.nome : null;
+  if (tid || tnome) c.transporte[chaveTr(tm)] = { ...(tid ? { id: tid } : {}), ...(tnome ? { nome: tnome } : {}) };
   if (tp.quantidadeVolumes) c.transporte.quantidadeVolumes = tp.quantidadeVolumes;
   if (tp.pesoBruto) c.transporte.pesoBruto = tp.pesoBruto;
   if (tp.prazoEntrega) c.transporte.prazoEntrega = tp.prazoEntrega;

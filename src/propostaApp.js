@@ -104,13 +104,21 @@ export function diferencas(a, b) {
 
 // ---------------------------------------------------------------- local ↔ formato do Bling
 export function totaisLocal(p) {
-  const produtos = r2((p.itens || []).reduce((s, i) => s + r2((+i.quantidade || 0) * (+i.valor || 0)) - (+i.desconto || 0), 0));
-  return { produtos, total: r2(produtos - (+p.desconto || 0) + (+p.frete || 0)) };
+  const tot = (i) => r2((+i.quantidade || 0) * (+i.valor || 0)) - (+i.desconto || 0);
+  const produtos = r2((p.itens || []).reduce((s, i) => s + tot(i), 0));
+  const ipi = r2((p.itens || []).reduce((s, i) => s + (i.aliquota_ipi != null ? tot(i) * (+i.aliquota_ipi) / 100 : 0), 0));
+  return { produtos, ipi, total: r2(produtos - (+p.desconto || 0) + ipi + (+p.frete || 0)) };
 }
 const comDesconto = (modelo, valor) => (modelo && typeof modelo === 'object'
   ? { ...modelo, valor: r2(valor), unidade: 'REAL' }
   : r2(valor));
 
+// Transportador da proposta no Bling: o contato do cadastro (código + nome); sem código, vai só o nome.
+function transportadorBling(p) {
+  const nome = p.transportador_nome || p.transportadora || null;
+  if (p.transportador_id) return { id: +p.transportador_id, ...(nome ? { nome } : {}) };
+  return nome ? { nome } : null;
+}
 function itensBling(itens, extras = {}, modeloItem) {
   return (itens || []).map((i) => {
     const o = {};
@@ -123,8 +131,9 @@ function itensBling(itens, extras = {}, modeloItem) {
     o.valor = r4(i.valor);
     const dsc = +i.desconto || 0;
     if (dsc || (modeloItem && 'desconto' in modeloItem)) o.desconto = comDesconto(modeloItem && modeloItem.desconto, dsc);
-    const ex = i.produto_id ? extras[+i.produto_id] : null; // ex.: alíquota de IPI usada antes para o produto
-    if (ex && ex.aliquotaIPI != null && !('aliquotaIPI' in o)) o.aliquotaIPI = ex.aliquotaIPI;
+    // IPI: a alíquota informada na proposta; sem ela, a usada antes para o produto
+    if (i.aliquota_ipi != null && i.aliquota_ipi !== '') o.aliquotaIPI = r2(i.aliquota_ipi);
+    else { const ex = i.produto_id ? extras[+i.produto_id] : null; if (ex && ex.aliquotaIPI != null) o.aliquotaIPI = ex.aliquotaIPI; }
     for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
     return o;
   });
@@ -145,7 +154,7 @@ export function corpoNovo(modelo, p, { teste = false, extras = {} } = {}) {
   c.transporte = {};
   for (const k of ['fretePorConta', 'freteModalidade']) if (tr0[k] != null) c.transporte[k] = tr0[k];
   c.transporte.frete = r2(p.frete);
-  if (p.transportador_id) c.transporte[chaveTr(tr0)] = { id: +p.transportador_id };
+  const trn = transportadorBling(p); if (trn) c.transporte[chaveTr(tr0)] = trn;
   c.observacoes = txt(p.observacoes);
   c.observacaoInterna = teste ? [MARCA_TESTE, txt(p.observacao_interna)].filter(Boolean).join('\n') : txt(p.observacao_interna);
   if (p.aos_cuidados_de) c.aosCuidadosDe = txt(p.aos_cuidados_de, 200);
@@ -161,7 +170,7 @@ export function corpoAlterado(atual, p, { extras = {} } = {}) {
   c.desconto = comDesconto(atual.desconto, +p.desconto || 0);
   c.transporte = { ...(atual.transporte || {}), frete: r2(p.frete) };
   const k = chaveTr(atual.transporte);
-  if (p.transportador_id) c.transporte[k] = { id: +p.transportador_id };
+  const trn = transportadorBling(p); if (trn) c.transporte[k] = trn;
   c.observacoes = txt(p.observacoes);
   const marca = String(atual.observacaoInterna || '').startsWith(MARCA_TESTE);
   c.observacaoInterna = marca && !txt(p.observacao_interna).startsWith(MARCA_TESTE) ? [MARCA_TESTE, txt(p.observacao_interna)].filter(Boolean).join('\n') : txt(p.observacao_interna);
@@ -180,6 +189,7 @@ export function deBling(b) {
     itens: (b.itens || []).map((i) => ({
       bling_item_id: idOuNull(i.id), produto_id: idOuNull(i.produto && i.produto.id), codigo: i.codigo || (i.produto && i.produto.codigo) || null,
       descricao: i.descricao || null, unidade: i.unidade || null, quantidade: r4(i.quantidade), valor: r4(i.valor), desconto: r2(valorDesconto(i.desconto)),
+      aliquota_ipi: i.aliquotaIPI != null && Number.isFinite(+i.aliquotaIPI) ? r2(i.aliquotaIPI) : null,
     })),
     desconto: r2(valorDesconto(b.desconto)),
     frete: r2(tr.frete ?? b.frete),
@@ -231,6 +241,7 @@ function limparItens(itens) {
     bling_item_id: idOuNull(i.bling_item_id), produto_id: idOuNull(i.produto_id), codigo: txt(i.codigo, 60) || null,
     descricao: txt(i.descricao, 300) || null, unidade: txt(i.unidade, 10) || null,
     quantidade: r4(i.quantidade), valor: r4(i.valor), desconto: r2(i.desconto),
+    aliquota_ipi: i.aliquota_ipi === '' || i.aliquota_ipi == null || !Number.isFinite(+i.aliquota_ipi) ? null : Math.min(100, Math.max(0, r2(i.aliquota_ipi))),
   })).filter((i) => i.produto_id || i.codigo || i.descricao);
 }
 // Nome da transportadora pelo código do contato no Bling (cadastro de transportadoras).
@@ -355,6 +366,8 @@ export async function dadosCliente(env, db, contatoId, fetchImpl = fetch) {
     .filter(([k]) => !String(g[k] || '').replace(/\W/g, '')).map(([, n]) => n);
   return {
     endereco_faltam: faltam,
+    endereco: { endereco: g.endereco || '', numero: g.numero || '', complemento: g.complemento || '', bairro: g.bairro || '' },
+    email: c.email || null, telefone: c.telefone || c.celular || null,
     id, nome: c.nome || c.fantasia || '', documento: c.numeroDocumento || null,
     cep: end[0] ? digs(end[0].cep) : null, cidade: end[0] ? end[0].municipio || end[0].cidade || '' : '', uf: end[0] ? end[0].uf || '' : '', origem_cep: end[1],
     acrescimo_pct: ac.pct, acrescimo_origem: ac.origem,
@@ -416,6 +429,7 @@ export async function previa(env, db, id, fetchImpl = fetch) {
   if (cfg.modo === 'desligado') bloqueio = 'O envio para o Bling está desligado (Configurações → Envio para o Bling).';
   else if (cfg.modo === 'teste' && p.bling_id && !p.criada_aqui && String(p.bling_numero) !== String(cfg.numero_teste))
     bloqueio = `Modo de teste: só propostas criadas aqui ou a proposta nº ${cfg.numero_teste} podem ser alteradas.`;
+  if (p.transportadora && !p.transportador_id) avisos.push(`"${p.transportadora}" não tem o contato do Bling associado (Transportadoras → Cadastro de transportadoras): a proposta vai só com o nome da transportadora, que o Bling pode não aceitar.`);
   if (cfg.modo === 'teste' && !p.bling_id) avisos.push(`Modo de teste: a proposta será criada com a marca "${MARCA_TESTE}" na observação interna.`);
   if (p.estado === 'alterada_bling') avisos.push(`A proposta foi alterada no Bling depois do último envio (${(p.campos || []).join(', ')}). Enviar agora sobrescreve essas mudanças; para ficar com a versão do Bling, use "Trazer do Bling".`);
   return { proposta: p, acao: p.bling_id ? 'alterar' : 'criar', avisos, bloqueio, modo: cfg };
@@ -424,7 +438,11 @@ export async function previa(env, db, id, fetchImpl = fetch) {
 export async function enviar(env, db, id, usuario, fetchImpl = fetch) {
   const pv = await previa(env, db, id, fetchImpl);
   if (pv.bloqueio) throw erro(pv.bloqueio, 409);
-  const p0 = pv.proposta;
+  let p0 = pv.proposta;
+  if (p0.transportador_id) {
+    const cn = (await db.query('SELECT bling_contato_nome FROM transportadoras_cadastro WHERE bling_contato_id = $1 AND bling_contato_nome IS NOT NULL LIMIT 1', [p0.transportador_id])).rows[0];
+    if (cn) p0 = { ...p0, transportador_nome: cn.bling_contato_nome };
+  }
   if (!p0.contato_id) throw erro('Escolha o cliente (contato do Bling) antes de enviar.');
   if (!p0.itens.length) throw erro('Inclua ao menos um item antes de enviar.');
   const token = await tokenValido(env, db, fetchImpl);
@@ -516,4 +534,23 @@ export async function abrirDoBling(env, db, numero, usuario, fetchImpl = fetch) 
   const nt = await nomeTransportadora(db, d.transportador_id);
   if (nt) await db.query('UPDATE propostas_app SET transportadora = $2 WHERE id = $1', [ins.rows[0].id, nt]);
   return obter(db, ins.rows[0].id);
+}
+
+// ---------------------------------------------------------------- impressão da proposta
+// Dados da empresa no cabeçalho e texto do rodapé (Configurações → Empresa remetente).
+const IMPRESSAO_PADRAO = {
+  razao_social: 'PROLOPLAST IND E COM DE EMBALAGENS EIRELI', cnpj: '12.995.553/0001-00', ie: '3820017625',
+  endereco: 'Estrada da Pedreira, 1680 – Berto Círio – Nova Santa Rita/RS – CEP 92480-000',
+  telefone: '(51) 3479-6425', email: 'vendasproloplast@gmail.com', site: 'proloplast.com.br',
+  rodape: 'Proposta válida por 10 dias. Valores sujeitos à confirmação do frete na data do faturamento.',
+};
+export async function lerImpressao(db) {
+  const r = await db.query(`SELECT valor FROM app_config WHERE chave = 'impressao_proposta'`);
+  return { ...IMPRESSAO_PADRAO, ...((r.rows[0] && r.rows[0].valor) || {}) };
+}
+export async function salvarImpressao(db, d, usuario) {
+  const v = Object.fromEntries(Object.keys(IMPRESSAO_PADRAO).map((k) => [k, txt(d[k], k === 'rodape' ? 1000 : 200)]));
+  await db.query(`INSERT INTO app_config (chave, valor, atualizado_por) VALUES ('impressao_proposta', $1, $2)
+                  ON CONFLICT (chave) DO UPDATE SET valor = $1, atualizado_em = now(), atualizado_por = $2`, [JSON.stringify(v), usuario]);
+  return lerImpressao(db);
 }

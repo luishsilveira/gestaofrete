@@ -678,6 +678,10 @@ export default {
         const d = await corpoJson();
         return json(await comBanco(env, ctx, (db) => enviarProposta(env, db, +d.cotacao_id, usuario)));
       }
+      if (url.pathname === '/api/config/impressao') {
+        if (request.method === 'POST') { const d = await corpoJson(); return json(await comBanco(env, ctx, (db) => PA.salvarImpressao(db, d, usuario))); }
+        return json(await comBanco(env, ctx, (db) => PA.lerImpressao(db)));
+      }
       // acréscimo no frete: % padrão e % por cliente (src/acrescimo.js)
       if (url.pathname === '/api/acrescimo') {
         if (request.method === 'POST') { const d = await corpoJson(); return json(await comBanco(env, ctx, (db) => AC.salvarPadrao(db, d.pct_padrao, usuario))); }
@@ -700,6 +704,7 @@ export default {
         if (url.pathname === '/api/propostas-app/cnpj') return json(await dadosCnpj(q.get('c')));
         if (url.pathname === '/api/propostas-app/cliente-novo' && request.method === 'POST') { const d = await corpoJson(); return json(await comBanco(env, ctx, (db) => criarCliente(env, db, d, usuario)), 201); }
         if (url.pathname === '/api/propostas-app/formas-pagamento') return json({ formas: await comBanco(env, ctx, (db) => formasPagamento(env, db)) });
+        if (url.pathname === '/api/propostas-app/impressao') return json(await comBanco(env, ctx, (db) => PA.lerImpressao(db)));
         if (url.pathname === '/api/propostas-app/transportadoras') return json({ transportadoras: await comBanco(env, ctx, (db) => PA.transportadorasCadastro(db)) });
         if (url.pathname === '/api/propostas-app/cliente') return json(await comBanco(env, ctx, (db) => PA.dadosCliente(env, db, q.get('id'))));
         if (url.pathname === '/api/propostas-app/produtos-info') return json({ produtos: await comBanco(env, ctx, (db) => PA.infoProdutos(db, q.get('ids'))) });
