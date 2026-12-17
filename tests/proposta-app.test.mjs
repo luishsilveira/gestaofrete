@@ -365,6 +365,11 @@ t('acha "Valdir j. Accorsi" pela palavra mais longa', r.status === 200 && r.j.cl
 r = await api('/api/propostas-app/clientes?q=210241');
 t('acha pelo código do cadastro', r.j.clientes.some((c) => c.id === 555));
 
+// ---------- desconto da proposta (R$)
+const { deBling } = await import('../src/propostaApp.js');
+t('desconto da proposta em R$', deBling({ desconto: { valor: 15, unidade: 'REAL' }, totalProdutos: 200 }).desconto === 15);
+t('desconto da proposta em % vira R$', deBling({ desconto: { valor: 10, unidade: 'PERCENTUAL' }, totalProdutos: 200 }).desconto === 20);
+
 // ---------- cadastro de cliente novo
 const { cpfValido, cnpjValido } = await import('../src/clienteApp.js');
 t('valida CPF e CNPJ', cpfValido('529.982.247-25') && !cpfValido('529.982.247-24') && cnpjValido('11.222.333/0001-81') && !cnpjValido('11.222.333/0001-82'));

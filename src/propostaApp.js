@@ -223,7 +223,9 @@ export function deBling(b) {
     cliente: (b.contato && b.contato.nome) || null,
     documento: (b.contato && b.contato.numeroDocumento) || null,
     itens: itensDeBling(b),
-    desconto: r2(valorDesconto(b.desconto)),
+    // desconto da proposta em R$ (se o Bling devolver em %, converte sobre o total de produtos)
+    desconto: r2(b.desconto && typeof b.desconto === 'object' && /PERC/i.test(String(b.desconto.unidade || ''))
+      ? (+b.totalProdutos || 0) * (+b.desconto.valor || 0) / 100 : valorDesconto(b.desconto)),
     frete: r2(tr.frete ?? b.frete),
     transportador_id: idTransportador(tr),
     observacoes: txt(b.observacoes),

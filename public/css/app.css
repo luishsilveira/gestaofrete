@@ -312,7 +312,7 @@ table.pa-cot tr.sem td{color:var(--mut)}
 .mkt-filtros.pa-topo{align-items:flex-start}
 .pa-cli-sel{font-size:15px;margin-top:6px;line-height:1.4}
 .pa-cli-sel b{font-size:16px}
-.pa-frete{display:grid;grid-template-columns:minmax(260px,2.6fr) minmax(80px,.7fr) minmax(120px,1fr) minmax(120px,1fr) minmax(120px,1fr);gap:12px;align-items:start;margin-bottom:10px}
+.pa-frete{display:grid;grid-template-columns:minmax(240px,2.4fr) minmax(80px,.7fr) minmax(120px,1fr) minmax(120px,1fr) minmax(120px,1fr) minmax(110px,1fr);gap:12px;align-items:start;margin-bottom:10px}
 .pa-frete>div{min-width:0}
 .pa-frete input,.pa-frete select{width:100%;box-sizing:border-box}
 .pa-frete label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

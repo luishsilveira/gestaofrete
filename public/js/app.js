@@ -511,7 +511,7 @@ function totaisPA(){
   $('pa_neg').innerHTML=neg?`<span class="aviso">Valor negociado: cotado ${brl(+PA.frete_cotado)}, original ${brl(orig)} (${orig<PA.frete_cotado?'economia de '+brl(PA.frete_cotado-orig):'acima do cotado'}). Ao salvar, fica registrado na cotação (Divergências → "Desconto ou negociação").</span>`:(PA.frete_cotado!=null?`<span class="small">Valor cotado: ${brl(+PA.frete_cotado)}${PA.cotacao_online?' · nº da cotação na transportadora '+esc(PA.cotacao_online):''}</span>`:'');
   if($('pa_cond')) previaParcelas();
   const ipiT=ipiPA();
-  $('pa_tot').innerHTML=`<span>Produtos: <b>${brl(prod)}</b></span>${d?`<span>Desconto: <b>${brl(d)}</b></span>`:''}<span>IPI: <b>${brl(ipiT)}</b></span><span>Frete cobrado: <b>${brl(cob)}</b></span><span>Total com IPI: <b>${brl(r2p(prod-d+ipiT+cob))}</b></span>${PA.bling_total!=null?`<span>Total no Bling (com impostos): <b>${brl(+PA.bling_total)}</b></span>`:''}`;
+  $('pa_tot').innerHTML=`<span>Produtos: <b>${brl(prod)}</b></span><span>Desconto: <b>${brl(d)}</b></span><span>IPI: <b>${brl(ipiT)}</b></span><span>Frete cobrado: <b>${brl(cob)}</b></span><span>Total com IPI: <b>${brl(r2p(prod-d+ipiT+cob))}</b></span>${PA.bling_total!=null?`<span>Total no Bling (com impostos): <b>${brl(+PA.bling_total)}</b></span>`:''}`;
 }
 function lerEditor(){
   return {...PA, data:$('pa_data').value, aos_cuidados_de:$('pa_aos').value.trim(), transportadora:PA.transportadora||null, prazo:$('pa_prazo').value.trim(),
@@ -761,7 +761,7 @@ async function imprimirPA(){
   </div></div>
   <table><tr><th>#</th><th>Código</th><th>Descrição</th><th>Un</th><th class="n">Qtd</th><th class="n">Valor unit.</th><th class="n">IPI</th><th class="n">Total</th></tr>${it.map(linhaIt).join('')}</table>
   <table class="tots"><tr><td>Produtos</td><td class="n">${brl(prod)}</td></tr>${desc?`<tr><td>Desconto</td><td class="n">− ${brl(desc)}</td></tr>`:''}<tr><td>IPI</td><td class="n">${brl(ipi)}</td></tr><tr><td>Frete</td><td class="n">${brl(frete)}</td></tr><tr class="t"><td>Total da proposta</td><td class="n">${brl(total)}</td></tr></table>
-  <div class="g2"><div class="box"><h2>Frete</h2>${d.transportadora?`<div><span class="lb">Transportadora:</span> <b>${e(d.transportadora)}</b></div>${d.prazo?`<div><span class="lb">Prazo de entrega:</span> ${e(/^\d+$/.test(d.prazo)?fp(+d.prazo):d.prazo)}</div>`:''}<div><span class="lb">Valor do frete:</span> ${brl(frete)}</div>`:'<div>A combinar</div>'}</div>
+  <div class="g2"><div class="box"><h2>Frete</h2>${d.transportadora?`<div><span class="lb">Transportadora:</span> <b>${e(d.transportadora)}</b></div><div><span class="lb">Valor do frete:</span> ${brl(frete)}</div>`:'<div>A combinar</div>'}</div>
     <div class="box"><h2>Pagamento</h2>${cond||d.forma_pagamento?`${d.forma_pagamento?`<div><span class="lb">Forma:</span> <b>${e(d.forma_pagamento)}</b></div>`:''}${cond?`<div><span class="lb">Condição:</span> ${e(cond)}</div>`:''}`:'<div>A combinar</div>'}</div></div>
   ${obs?`<div class="box"><h2>Observações</h2><div class="obs">${e(obs)}</div></div>`:''}
   ${cfg.rodape?`<div class="rod">${e(cfg.rodape)}</div>`:''}
