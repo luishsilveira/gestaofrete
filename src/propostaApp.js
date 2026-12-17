@@ -129,8 +129,8 @@ function itensBling(itens, extras = {}, modeloItem) {
     o.unidade = i.unidade || undefined;
     o.quantidade = r4(i.quantidade);
     o.valor = r4(i.valor);
-    const dsc = +i.desconto || 0;
-    if (dsc || (modeloItem && 'desconto' in modeloItem)) o.desconto = comDesconto(modeloItem && modeloItem.desconto, dsc);
+    // sem desconto por item (no Bling o desconto do item é %): o preço enviado já é o preço líquido
+    if (modeloItem && 'desconto' in modeloItem) o.desconto = comDesconto(modeloItem.desconto, 0);
     // IPI: a alíquota informada na proposta; sem ela, a usada antes para o produto
     if (i.aliquota_ipi != null && i.aliquota_ipi !== '') o.aliquotaIPI = r2(i.aliquota_ipi);
     else { const ex = i.produto_id ? extras[+i.produto_id] : null; if (ex && ex.aliquotaIPI != null) o.aliquotaIPI = ex.aliquotaIPI; }
@@ -179,6 +179,42 @@ export function corpoAlterado(atual, p, { extras = {} } = {}) {
 }
 
 // Proposta do Bling → campos locais.
+// Itens do Bling → itens locais. No Bling o desconto do item é PERCENTUAL. Aqui não há desconto por item:
+// o preço local é o preço líquido. Para saber se o "valor" devolvido já vem com o desconto aplicado,
+// compara as duas somas com o total de produtos da proposta.
+export function itensDeBling(b) {
+  const L = b.itens || [];
+  const pct = (i) => (i.desconto && typeof i.desconto === 'object' ? (String(i.desconto.unidade || '').toUpperCase() === 'REAL' ? null : +i.desconto.valor || 0) : +i.desconto || 0);
+  const somaBruta = L.reduce((s, i) => s + (+i.quantidade || 0) * (+i.valor || 0), 0);
+  const somaLiq = L.reduce((s, i) => s + (+i.quantidade || 0) * (+i.valor || 0) * (1 - (pct(i) || 0) / 100), 0);
+  const tp = +b.totalProdutos;
+  const valorEhBruto = Number.isFinite(tp) && tp > 0 && Math.abs(somaLiq - tp) + 0.005 < Math.abs(somaBruta - tp);
+  return L.map((i) => {
+    const d = pct(i);
+    let valor = +i.valor || 0;
+    if (d == null) valor = valor - (+i.desconto.valor || 0) / ((+i.quantidade) || 1); // desconto em R$ no item
+    else if (valorEhBruto && d) valor = valor * (1 - d / 100);
+    return {
+      bling_item_id: idOuNull(i.id), produto_id: idOuNull(i.produto && i.produto.id),
+      codigo: i.codigo || (i.produto && i.produto.codigo) || null, descricao: i.descricao || (i.produto && (i.produto.nome || i.produto.descricao)) || null,
+      unidade: i.unidade || null, quantidade: r4(i.quantidade), valor: r4(valor), desconto: 0,
+      aliquota_ipi: i.aliquotaIPI != null && Number.isFinite(+i.aliquotaIPI) ? r2(i.aliquotaIPI) : null,
+    };
+  });
+}
+// Completa código e descrição que o Bling não devolveu: primeiro pelos itens daqui (mesma posição/produto), depois pelo cadastro de produtos.
+async function completarItens(db, itens, locais = []) {
+  const falta = itens.filter((i) => !i.codigo || !i.descricao);
+  if (!falta.length) return itens;
+  const ids = [...new Set(falta.map((i) => i.produto_id).filter(Boolean))];
+  const cad = ids.length ? (await db.query('SELECT id, codigo, nome FROM produtos_bling WHERE id = ANY($1::bigint[])', [ids]).catch(() => ({ rows: [] }))).rows : [];
+  return itens.map((i, k) => {
+    if (i.codigo && i.descricao) return i;
+    const l = locais.find((x) => x.produto_id && +x.produto_id === +i.produto_id) || locais[k] || {};
+    const c = cad.find((x) => +x.id === +i.produto_id) || {};
+    return { ...i, codigo: i.codigo || l.codigo || c.codigo || null, descricao: i.descricao || l.descricao || c.nome || null };
+  });
+}
 export function deBling(b) {
   const tr = b.transporte || {};
   return {
@@ -186,11 +222,7 @@ export function deBling(b) {
     contato_id: idOuNull(b.contato && b.contato.id),
     cliente: (b.contato && b.contato.nome) || null,
     documento: (b.contato && b.contato.numeroDocumento) || null,
-    itens: (b.itens || []).map((i) => ({
-      bling_item_id: idOuNull(i.id), produto_id: idOuNull(i.produto && i.produto.id), codigo: i.codigo || (i.produto && i.produto.codigo) || null,
-      descricao: i.descricao || null, unidade: i.unidade || null, quantidade: r4(i.quantidade), valor: r4(i.valor), desconto: r2(valorDesconto(i.desconto)),
-      aliquota_ipi: i.aliquotaIPI != null && Number.isFinite(+i.aliquotaIPI) ? r2(i.aliquotaIPI) : null,
-    })),
+    itens: itensDeBling(b),
     desconto: r2(valorDesconto(b.desconto)),
     frete: r2(tr.frete ?? b.frete),
     transportador_id: idTransportador(tr),
@@ -240,7 +272,7 @@ function limparItens(itens) {
   return itens.slice(0, 200).map((i) => ({
     bling_item_id: idOuNull(i.bling_item_id), produto_id: idOuNull(i.produto_id), codigo: txt(i.codigo, 60) || null,
     descricao: txt(i.descricao, 300) || null, unidade: txt(i.unidade, 10) || null,
-    quantidade: r4(i.quantidade), valor: r4(i.valor), desconto: r2(i.desconto),
+    quantidade: r4(i.quantidade), valor: r4(i.valor), desconto: 0,
     aliquota_ipi: i.aliquota_ipi === '' || i.aliquota_ipi == null || !Number.isFinite(+i.aliquota_ipi) ? null : Math.min(100, Math.max(0, r2(i.aliquota_ipi))),
   })).filter((i) => i.produto_id || i.codigo || i.descricao);
 }
@@ -489,6 +521,7 @@ export async function enviar(env, db, id, usuario, fetchImpl = fetch) {
   const conferencia = { campos_diferentes: campos, total: gravada.total ?? null };
   const ok = campos.length === 0;
   const loc = deBling(gravada);
+  loc.itens = await completarItens(db, loc.itens, p.itens);
   await db.query(`UPDATE propostas_app SET bling_numero = $2, bling_total = $3, enviado_em = now(), enviado_por = $4, enviado_hash = $5, pendente = false,
                     itens = $6, observacao_interna = $7, observacoes = $8 WHERE id = $1`,
   [p.id, loc.bling_numero, loc.bling_total, usuario, obtido, JSON.stringify(loc.itens), loc.observacao_interna, loc.observacoes]);
@@ -503,6 +536,7 @@ export async function trazerDoBling(env, db, id, usuario, fetchImpl = fetch) {
   const token = await tokenValido(env, db, fetchImpl);
   const b = await lerPropostaBling(token, p.bling_id, fetchImpl);
   const d = deBling(b);
+  d.itens = await completarItens(db, d.itens, (typeof p !== 'undefined' && p && p.itens) || []);
   const ac = p.acrescimo_origem === 'manual' ? { pct: +p.acrescimo_pct || 0, origem: 'manual' } : await pctDoCliente(db, d.contato_id);
   await db.query(`UPDATE propostas_app SET frete_original = $17, acrescimo_pct = $18, acrescimo_origem = $19, data = $2, contato_id = $3, cliente = $4, documento = $5, itens = $6, desconto = $7, frete = $8,
                     transportador_id = $9, observacoes = $10, observacao_interna = $11, aos_cuidados_de = $12, bling_numero = $13, bling_total = $14,
@@ -525,6 +559,7 @@ export async function abrirDoBling(env, db, numero, usuario, fetchImpl = fetch) 
   const token = await tokenValido(env, db, fetchImpl);
   const b = await lerPropostaBling(token, r.rows[0].id, fetchImpl);
   const d = deBling(b);
+  d.itens = await completarItens(db, d.itens, (typeof p !== 'undefined' && p && p.itens) || []);
   const ac = await pctDoCliente(db, d.contato_id);
   const ins = await db.query(`INSERT INTO propostas_app (frete_original, acrescimo_pct, acrescimo_origem, data, contato_id, cliente, documento, itens, desconto, frete, transportador_id, observacoes,
        observacao_interna, aos_cuidados_de, criada_aqui, bling_id, bling_numero, bling_total, enviado_em, enviado_hash, pendente, criado_por, atualizado_por)

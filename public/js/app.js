@@ -440,6 +440,7 @@ async function novaProposta(){
 }
 async function abrirProposta(id){
   try{ PA=await api('/api/propostas-app/'+id); }catch(e){ alert(e.message); return; }
+  (PA.itens||[]).forEach(i=>{ i.desconto=0; }); // sem desconto por item (o preço é o líquido)
   PA_MANUAL={peso:PA.peso!=null,nf:PA.valor_nf!=null}; PA_COT=null; PA_OPC=null;
   preencherEditor(); mostrarEditor(true); carregarHistoricoPA();
   pctPara(PA.contato_id).then(ac=>{ PA._regra=ac; totaisPA(); });
@@ -476,8 +477,8 @@ function desenharItens(){
   const tb=$('pa_itens');
   tb.innerHTML=PA.itens.length?PA.itens.map((i,k)=>`<tr data-k="${k}"><td>${esc(i.codigo||'')}</td><td><input data-c="descricao" value="${esc(i.descricao||'')}"></td><td>${esc(i.unidade||'')}</td>
     <td class="num"><input class="num" data-c="quantidade" inputmode="decimal" value="${n4(i.quantidade)}"></td><td class="num"><input class="num" data-c="valor" inputmode="decimal" value="${n4(i.valor)}"></td>
-    <td class="num"><input class="num" data-c="desconto" inputmode="decimal" value="${n2(i.desconto)}"></td><td class="num"><input class="num" data-c="aliquota_ipi" inputmode="decimal" style="max-width:70px" value="${i.aliquota_ipi!=null?String(i.aliquota_ipi).replace('.',','):''}" placeholder="—"></td><td class="num" data-tot>${brl(r2p(i.quantidade*i.valor)-(+i.desconto||0))}</td>
-    <td><button class="btn btn2" data-rm title="Remover">✕</button></td></tr>`).join(''):'<tr><td colspan="9" class="small">Nenhum item. Busque um produto abaixo.</td></tr>';
+    <td class="num"><input class="num" data-c="aliquota_ipi" inputmode="decimal" style="max-width:70px" value="${i.aliquota_ipi!=null?String(i.aliquota_ipi).replace('.',','):''}" placeholder="—"></td><td class="num" data-tot>${brl(r2p(i.quantidade*i.valor)-(+i.desconto||0))}</td>
+    <td><button class="btn btn2" data-rm title="Remover">✕</button></td></tr>`).join(''):'<tr><td colspan="8" class="small">Nenhum item. Busque um produto abaixo.</td></tr>';
   tb.querySelectorAll('input').forEach(inp=>inp.onchange=()=>{ const k=+inp.closest('tr').dataset.k, c=inp.dataset.c; PA.itens[k][c]=c==='descricao'?inp.value:(c==='aliquota_ipi'&&!inp.value.trim()?null:nBR(inp.value)); setTimeout(desenharItens,0); });
   tb.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ PA.itens.splice(+b.closest('tr').dataset.k,1); setTimeout(desenharItens,0); });
   totaisPA(); estimarCarga();
@@ -736,7 +737,7 @@ async function imprimirPA(){
   const dias=diasCond(d.condicao_pagamento), cond=dias&&dias!=='erro'?(dias.length===1&&dias[0]===0?'À vista':dias.join('/')+' dias'):'';
   const obs=String(d.observacoes||'').split(/\r?\n/).filter(l=>!l.trim().startsWith('Condição de pagamento:')).join('\n').trim();
   const num=PA.bling_numero?PA.bling_numero:`${PA.id||''} (rascunho)`;
-  const linhaIt=(i,k)=>`<tr><td>${k+1}</td><td>${e(i.codigo||'')}</td><td>${e(i.descricao||'')}</td><td>${e(i.unidade||'')}</td><td class="n">${n4(i.quantidade)}</td><td class="n">${n4(i.valor)}</td><td class="n">${+i.desconto?n2(i.desconto):'—'}</td><td class="n">${i.aliquota_ipi!=null?String(i.aliquota_ipi).replace('.',',')+'%':'—'}</td><td class="n">${n2(tot(i))}</td></tr>`;
+  const linhaIt=(i,k)=>`<tr><td>${k+1}</td><td>${e(i.codigo||'')}</td><td>${e(i.descricao||'')}</td><td>${e(i.unidade||'')}</td><td class="n">${n4(i.quantidade)}</td><td class="n">${n4(i.valor)}</td><td class="n">${i.aliquota_ipi!=null?String(i.aliquota_ipi).replace('.',',')+'%':'—'}</td><td class="n">${n2(tot(i))}</td></tr>`;
   const html=`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Proposta ${e(num)} – ${e(d.cliente||'')}</title><style>
   @page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#1b2430;font-size:11.5px;margin:0}
   .cab{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #9cc01c;padding-bottom:10px;margin-bottom:12px}
@@ -758,7 +759,7 @@ async function imprimirPA(){
     <div><span class="lb">Endereço:</span> ${e(endCli||'—')}</div><div><span class="lb">Cidade/UF:</span> ${e(cidCli||'—')}${cepCli?' · CEP '+e(fmtCep(+String(cepCli).replace(/\D/g,''))):''}</div>
     ${cli.email||cli.telefone?`<div><span class="lb">Contato:</span> ${[cli.telefone,cli.email].filter(Boolean).map(e).join(' · ')}</div>`:''}${d.aos_cuidados_de?`<div><span class="lb">Aos cuidados de:</span> ${e(d.aos_cuidados_de)}</div>`:''}
   </div></div>
-  <table><tr><th>#</th><th>Código</th><th>Descrição</th><th>Un</th><th class="n">Qtd</th><th class="n">Valor unit.</th><th class="n">Desconto</th><th class="n">IPI</th><th class="n">Total</th></tr>${it.map(linhaIt).join('')}</table>
+  <table><tr><th>#</th><th>Código</th><th>Descrição</th><th>Un</th><th class="n">Qtd</th><th class="n">Valor unit.</th><th class="n">IPI</th><th class="n">Total</th></tr>${it.map(linhaIt).join('')}</table>
   <table class="tots"><tr><td>Produtos</td><td class="n">${brl(prod)}</td></tr>${desc?`<tr><td>Desconto</td><td class="n">− ${brl(desc)}</td></tr>`:''}<tr><td>IPI</td><td class="n">${brl(ipi)}</td></tr><tr><td>Frete</td><td class="n">${brl(frete)}</td></tr><tr class="t"><td>Total da proposta</td><td class="n">${brl(total)}</td></tr></table>
   <div class="g2"><div class="box"><h2>Frete</h2>${d.transportadora?`<div><span class="lb">Transportadora:</span> <b>${e(d.transportadora)}</b></div>${d.prazo?`<div><span class="lb">Prazo de entrega:</span> ${e(/^\d+$/.test(d.prazo)?fp(+d.prazo):d.prazo)}</div>`:''}<div><span class="lb">Valor do frete:</span> ${brl(frete)}</div>`:'<div>A combinar</div>'}</div>
     <div class="box"><h2>Pagamento</h2>${cond||d.forma_pagamento?`${d.forma_pagamento?`<div><span class="lb">Forma:</span> <b>${e(d.forma_pagamento)}</b></div>`:''}${cond?`<div><span class="lb">Condição:</span> ${e(cond)}</div>`:''}`:'<div>A combinar</div>'}</div></div>

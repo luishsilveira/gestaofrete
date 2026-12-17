@@ -4,7 +4,7 @@ import { psql } from './pgpsql.mjs';
 import { cadastrarAdmins } from './usuarios.mjs';
 import worker from '../src/index.js';
 import { BLING, definirRitmoBling } from '../src/bling.js';
-import { corpoNovo, impressao, diferencas, totaisLocal } from '../src/propostaApp.js';
+import { corpoNovo, impressao, diferencas, totaisLocal, itensDeBling } from '../src/propostaApp.js';
 import { lerCondicao, parcelas, juntarCondicao } from '../src/pagamento.js';
 definirRitmoBling({ intervalo: 0, esperasLimite: [1, 1] });
 
@@ -56,7 +56,7 @@ globalThis.fetch = async (url, opt = {}) => {
     const b = JSON.parse(opt.body); chamadas.push({ m: 'POST', b });
     const id = ++proximo;
     propostas[id] = { ...structuredClone(b), id, numero: 160000 + id, total: 999,
-      itens: b.itens.map((i, k) => ({ ...i, id: 7000 + k })) };
+      itens: b.itens.map((i, k) => { const { descricao, ...resto } = i; return { ...resto, id: 7000 + k }; }) };
     return R(201, { data: { id } });
   }
   if ((m = u.match(/^\/propostas-comerciais\/(\d+)$/))) {
@@ -342,6 +342,19 @@ r = await api('/api/propostas-app/impressao');
 t('dados de impressão padrão', r.status === 200 && r.j.cnpj === '12.995.553/0001-00');
 r = await api('/api/config/impressao', 'POST', { ...r.j, telefone: '(51) 9999-0000' });
 t('salva dados de impressão', r.status === 200 && r.j.telefone === '(51) 9999-0000' && (await api('/api/propostas-app/impressao')).j.telefone === '(51) 9999-0000');
+
+// ---------- desconto do item no Bling é % (caso da proposta 159707)
+let ib = itensDeBling({ totalProdutos: 5854.2, itens: [{ produto: { id: 1 }, codigo: 'D110200', quantidade: 3000, valor: 1.7714, desconto: 1.59 }, { produto: { id: 2 }, quantidade: 3000, valor: 0.18, desconto: 0 }] });
+t('Bling devolve o preço líquido: mantém o valor e zera o desconto', ib[0].valor === 1.7714 && ib[0].desconto === 0 && ib[1].valor === 0.18);
+ib = itensDeBling({ totalProdutos: 5854.14, itens: [{ quantidade: 3000, valor: 1.8, desconto: 1.59 }, { quantidade: 3000, valor: 0.18, desconto: 0 }] });
+t('Bling devolve o preço cheio: aplica o % no preço local', ib[0].valor === 1.7714 && ib[0].desconto === 0);
+r = await api('/api/propostas-app', 'POST', { ...loc, itens: [{ ...loc.itens[0], valor: 1.8, desconto: 1.59 }], frete_original: 10 });
+t('desconto por item não é mais gravado', r.j.itens[0].desconto === 0 && r.j.itens[0].valor === 1.8);
+const idD = r.j.id;
+r = await api(`/api/propostas-app/${idD}/enviar`, 'POST', {});
+const pD = chamadas.filter((x) => x.m === 'POST').pop().b;
+t('envio sem desconto no item e com o preço digitado', pD.itens[0].valor === 1.8 && (pD.itens[0].desconto == null || pD.itens[0].desconto === 0));
+t('descrição do item mantida depois do envio', r.j.proposta.itens[0].descricao === 'Slab' && r.j.proposta.itens[0].codigo === 'SLAB');
 
 // ---------- cadastro de cliente novo
 const { cpfValido, cnpjValido } = await import('../src/clienteApp.js');
