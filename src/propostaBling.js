@@ -95,16 +95,39 @@ export async function salvarCadastro(db, lista, usuario) {
   return listarCadastro(db);
 }
 // Contatos do Bling para associar à transportadora (busca pelo nome, CNPJ ou código).
+// Contatos do Bling (clientes ou transportadoras) pelo nome, CPF/CNPJ ou código.
+// A pesquisa do Bling procura o texto inteiro; quando não acha (ex.: "Valdir j. Accorsi", com ponto e abreviação),
+// procura de novo pela palavra mais longa e filtra aqui os que têm todas as palavras (sem acento/pontuação).
+const normBusca = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 export async function buscarContatosBling(env, db, termo, fetchImpl = fetch) {
   const t = String(termo || '').trim();
-  if (t.length < 2) throw erro('Digite ao menos 2 letras do nome ou o CNPJ da transportadora.');
+  if (t.length < 2) throw erro('Digite ao menos 2 letras do nome, o CPF/CNPJ ou o código.');
   const token = await tokenValido(env, db, fetchImpl);
-  if (/^\d+$/.test(t) && t.length < 14) { // código do contato
-    const j = await blingGet(token, `/contatos/${t}`, fetchImpl);
-    return j && j.data ? [contatoResumo(j.data)] : [];
+  const achados = new Map();
+  const pesquisar = async (q, limite = 50) => {
+    const j = await blingGet(token, `/contatos?pagina=1&limite=${limite}&pesquisa=${encodeURIComponent(q)}`, fetchImpl);
+    return (j && j.data) || [];
+  };
+  if (/^[\d.\-\/ ]+$/.test(t)) { // número: id do contato, código ou CPF/CNPJ
+    const dg = t.replace(/\D/g, '');
+    if (dg.length < 14) { const j = await blingGet(token, `/contatos/${dg}`, fetchImpl); if (j && j.data) achados.set(j.data.id, j.data); }
+    for (const c of await pesquisar(dg)) achados.set(c.id, c);
+    if (dg !== t) for (const c of await pesquisar(t)) achados.set(c.id, c);
+    return [...achados.values()].map(contatoResumo);
   }
-  const j = await blingGet(token, `/contatos?pagina=1&limite=30&pesquisa=${encodeURIComponent(t)}`, fetchImpl);
-  return ((j && j.data) || []).map(contatoResumo);
+  for (const c of await pesquisar(t)) achados.set(c.id, c);
+  if (!achados.size) {
+    const palavras = normBusca(t).split(' ').filter(Boolean);
+    const chaves = palavras.filter((w) => w.length >= 3).sort((a, b) => b.length - a.length).slice(0, 2);
+    for (const w of chaves) {
+      for (const c of await pesquisar(w, 100)) {
+        const nome = normBusca(`${c.nome || ''} ${c.fantasia || ''}`);
+        if (palavras.every((p) => nome.includes(p))) achados.set(c.id, c);
+      }
+      if (achados.size) break;
+    }
+  }
+  return [...achados.values()].map(contatoResumo);
 }
 const contatoResumo = (c) => ({ id: c.id, nome: c.nome || c.fantasia || '', documento: c.numeroDocumento || null, situacao: c.situacao || null });
 

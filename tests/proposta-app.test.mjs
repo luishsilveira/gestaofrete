@@ -74,6 +74,9 @@ globalThis.fetch = async (url, opt = {}) => {
   if (u.startsWith('https://brasilapi.com.br/api/cnpj/v1/')) return R(200, { razao_social: 'PLASTICOS EXEMPLO LTDA', nome_fantasia: 'EXEMPLO', cep: '95700000', descricao_tipo_de_logradouro: 'RUA', logradouro: 'DAS FLORES', numero: '100', bairro: 'CENTRO', municipio: 'BENTO GONCALVES', uf: 'RS', ddd_telefone_1: '5430000000' });
   if (u === '/contatos' && opt.method === 'POST') { const b = JSON.parse(opt.body); chamadas.push({ m: 'POSTCLI', b }); contatosNovos.push({ id: 7777, ...b }); return R(201, { data: { id: 7777 } }); }
   if (u.startsWith('/contatos?') && contatosNovos.some((c) => u.includes(c.numeroDocumento))) { const c = contatosNovos.find((x) => u.includes(x.numeroDocumento)); return R(200, { data: [{ id: c.id, nome: c.nome, numeroDocumento: c.numeroDocumento }] }); }
+  if (u.startsWith('/contatos?') && /pesquisa=Valdir/.test(u)) return R(200, { data: [] });
+  if (u.startsWith('/contatos?') && /pesquisa=accorsi/.test(u)) return R(200, { data: [{ id: 555, nome: 'VALDIR J. ACCORSI', numeroDocumento: '' }, { id: 556, nome: 'MARIA ACCORSI' }] });
+  if (u.startsWith('/contatos?') && /pesquisa=210241/.test(u)) return R(200, { data: [{ id: 555, nome: 'VALDIR J. ACCORSI', numeroDocumento: '' }] });
   if (u.startsWith('/contatos?')) return R(200, { data: [{ id: 9, nome: 'MAICON BEDIN', numeroDocumento: '111', situacao: 'A' }] });
   return R(404, {});
 };
@@ -355,6 +358,12 @@ r = await api(`/api/propostas-app/${idD}/enviar`, 'POST', {});
 const pD = chamadas.filter((x) => x.m === 'POST').pop().b;
 t('envio sem desconto no item e com o preço digitado', pD.itens[0].valor === 1.8 && (pD.itens[0].desconto == null || pD.itens[0].desconto === 0));
 t('descrição do item mantida depois do envio', r.j.proposta.itens[0].descricao === 'Slab' && r.j.proposta.itens[0].codigo === 'SLAB');
+
+// ---------- busca de cliente sem CPF/CNPJ e com abreviação
+r = await api('/api/propostas-app/clientes?q=' + encodeURIComponent('Valdir j. Accorsi'));
+t('acha "Valdir j. Accorsi" pela palavra mais longa', r.status === 200 && r.j.clientes.length === 1 && r.j.clientes[0].id === 555);
+r = await api('/api/propostas-app/clientes?q=210241');
+t('acha pelo código do cadastro', r.j.clientes.some((c) => c.id === 555));
 
 // ---------- cadastro de cliente novo
 const { cpfValido, cnpjValido } = await import('../src/clienteApp.js');
