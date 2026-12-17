@@ -510,7 +510,7 @@ function totaisPA(){
   $('pa_neg').innerHTML=neg?`<span class="aviso">Valor negociado: cotado ${brl(+PA.frete_cotado)}, original ${brl(orig)} (${orig<PA.frete_cotado?'economia de '+brl(PA.frete_cotado-orig):'acima do cotado'}). Ao salvar, fica registrado na cotação (Divergências → "Desconto ou negociação").</span>`:(PA.frete_cotado!=null?`<span class="small">Valor cotado: ${brl(+PA.frete_cotado)}${PA.cotacao_online?' · nº da cotação na transportadora '+esc(PA.cotacao_online):''}</span>`:'');
   if($('pa_cond')) previaParcelas();
   const ipiT=ipiPA();
-  $('pa_tot').innerHTML=`<span>Produtos: <b>${brl(prod)}</b></span><span>Desconto: <b>${brl(d)}</b></span><span>IPI: <b>${brl(ipiT)}</b></span><span>Frete cobrado: <b>${brl(cob)}</b></span><span>Total com IPI: <b>${brl(r2p(prod-d+ipiT+cob))}</b></span>${PA.bling_total!=null?`<span>Total no Bling (com impostos): <b>${brl(+PA.bling_total)}</b></span>`:''}`;
+  $('pa_tot').innerHTML=`<span>Produtos: <b>${brl(prod)}</b></span>${d?`<span>Desconto: <b>${brl(d)}</b></span>`:''}<span>IPI: <b>${brl(ipiT)}</b></span><span>Frete cobrado: <b>${brl(cob)}</b></span><span>Total com IPI: <b>${brl(r2p(prod-d+ipiT+cob))}</b></span>${PA.bling_total!=null?`<span>Total no Bling (com impostos): <b>${brl(+PA.bling_total)}</b></span>`:''}`;
 }
 function lerEditor(){
   return {...PA, data:$('pa_data').value, aos_cuidados_de:$('pa_aos').value.trim(), transportadora:PA.transportadora||null, prazo:$('pa_prazo').value.trim(),
