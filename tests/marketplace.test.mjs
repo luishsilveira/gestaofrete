@@ -20,7 +20,8 @@ INSERT INTO pedidos_bling (id, numero, numero_loja, data, canal, cliente, valor_
  (102,'3552','2000009999','${hoje}','Mercado Livre','Fabio',94,19.75,'{"total":94,"taxas":{"taxaComissao":11.28,"custoFrete":19.75,"valorBase":94},"tributacao":{"totalIPI":3.12}}'),
  (103,'3553',null,'${hoje}','Mercado Livre','Ana',120,10,'{"total":120,"taxas":{"taxaComissao":14.4,"custoFrete":10}}'),
  (105,'3510','2000019491003970','${hoje}','Mercado Livre','Mayara',129.49,22.85,'{"total":129.49,"taxas":{"taxaComissao":13.92,"custoFrete":22.85,"valorBase":116},"tributacao":{"totalIPI":4.08}}'),
- (104,'5001',null,'${hoje}','Venda direta','Cliente A',1000,null,'{}');
+ (104,'5001',null,'${hoje}','Venda direta','Cliente A',1000,null,'{"total":1000,"vendedor":{"id":77},"transporte":{"frete":50},"tributacao":{"totalIPI":30}}'),
+ (106,'5002',null,'${hoje}','Venda direta','Cliente B',200,null,'{"total":200,"vendedor":{"id":79}}');
 INSERT INTO pedido_itens (doc_id, seq, produto_id, codigo, descricao, quantidade, valor, valor_total) VALUES
  (102,1,503,'D16-50','Kit',1,95.88,95.88),(103,1,503,'D16-50','Kit',1,95.88,95.88),(103,2,504,'AVULSO','Avulso',2,12,24),(104,1,501,'D110160','Tubo',1000,1.18,1180),(105,1,503,'D16-50','Kit',1,125.41,125.41);
 `);
@@ -91,6 +92,13 @@ r = await api('/api/marketplace?nf=todos&ipi=1');
 const c3510 = r.j.pedidos.find((p) => p.numero === '3510').componentes;
 t('lacre sem peso e sem valor fixo: fica com zero, tubo com tudo, aviso', c3510.find((c) => c.codigo === 'LACRE').valor === 0 && c3510.find((c) => c.codigo === 'LACRE').rateio === 'sem peso'
   && c3510.find((c) => c.codigo === 'D110160').valor === 75.15 && r.j.avisos.some((a) => /Sem peso cadastrado.*LACRE/.test(a)));
+// ---- venda direta (vendedor interno)
+r = await api('/api/marketplace?nf=todos&canal=Venda%20direta&ipi=0');
+const vd = r.j.pedidos.find((p) => p.numero === '5001');
+t('venda direta: os dois pedidos, sem comissão e frete do pedido', r.status === 200 && r.j.resumo.pedidos === 2 && vd.comissao === 0 && +vd.frete === 50 && vd.liquido === 950);
+t('venda direta: aviso explicando e sem "sem taxas"', r.j.avisos.some((x) => /Venda direta \(vendedores internos\)/.test(x)) && r.j.resumo.semTaxas === 0);
+r = await api('/api/marketplace?nf=todos&canal=Venda%20direta&vendedor=79');
+t('filtro por vendedor', r.j.resumo.pedidos === 1 && r.j.pedidos[0].numero === '5002');
 // ---- restrição de acesso: perfil sem o menu do marketplace
 psql(`INSERT INTO usuarios (email, perfil_id) SELECT 'vendas@x', id FROM perfis WHERE nome = 'Comercial';`);
 t('perfil Comercial: 403 no marketplace e /api/eu sem a permissão', (await api('/api/marketplace', 'GET', null, 'vendas@x')).status === 403

@@ -645,9 +645,10 @@ export default {
         return json(await comBanco(env, ctx, (db) => testarIntegracao(env, db, String(d.id || ''), usuario)));
       }
       // resultado das vendas em marketplace (src/marketplace.js)
+      if (url.pathname === '/api/marketplace/vendedores') return json({ vendedores: await comBanco(env, ctx, (db) => vendedores(env, db)) });
       if (url.pathname === '/api/marketplace') {
         const q = url.searchParams;
-        return json(await comBanco(env, ctx, (db) => analisarMarketplace(db, { de: q.get('de'), ate: q.get('ate'), canal: q.get('canal'), descontarIpi: q.get('ipi') === '1', base: q.get('base'), nf: q.get('nf') })));
+        return json(await comBanco(env, ctx, (db) => analisarMarketplace(db, { de: q.get('de'), ate: q.get('ate'), canal: q.get('canal'), descontarIpi: q.get('ipi') === '1', base: q.get('base'), nf: q.get('nf'), vendedor: q.get('vendedor') })));
       }
       if (url.pathname === '/api/marketplace/fixos') {
         if (request.method === 'POST') { const d = await corpoJson(); await comBanco(env, ctx, (db) => salvarFixos(db, d.fixos, usuario)); }

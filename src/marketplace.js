@@ -58,16 +58,24 @@ export async function analisarMarketplace(db, opcoes = {}) {
   const params = [de, ate];
   let filtroCanal;
   if (canal === 'marketplace') filtroCanal = `p.canal NOT IN ('Venda direta', 'Loja virtual') AND p.canal IS NOT NULL`;
+  else if (canal === 'Venda direta') filtroCanal = `COALESCE(p.canal, 'Venda direta') = 'Venda direta'`;
   else { params.push(canal); filtroCanal = `p.canal = $${params.length}`; }
+  // vendedor do pedido no Bling (vendas dos nossos vendedores internos)
+  const vendedor = +opcoes.vendedor > 0 ? +opcoes.vendedor : null;
+  if (vendedor) { params.push(vendedor); filtroCanal += ` AND (p.dados->'vendedor'->>'id')::bigint = $${params.length}`; }
+  // venda direta / loja própria: sem comissão; o "frete" é o frete cobrado do cliente no pedido (repassado à transportadora)
+  const INTERNO = `COALESCE(p.canal, 'Venda direta') IN ('Venda direta', 'Loja virtual')`;
 
   const pedidos = (await db.query(
     `SELECT p.id, p.numero, p.numero_loja, p.data, p.canal, p.cliente, p.uf, p.situacao_id, s.nome AS situacao, p.nota_fiscal_id,
             COALESCE(p.valor_total, (p.dados->>'total')::numeric) AS total,
             COALESCE((p.dados->'taxas'->>'taxaComissao')::numeric, 0) AS comissao,
-            COALESCE(p.custo_frete_marketplace, (p.dados->'taxas'->>'custoFrete')::numeric, 0) AS frete,
+            CASE WHEN ${INTERNO} THEN COALESCE(p.frete_bling, (p.dados->'transporte'->>'frete')::numeric, 0)
+                 ELSE COALESCE(p.custo_frete_marketplace, (p.dados->'taxas'->>'custoFrete')::numeric, 0) END AS frete,
+            ${INTERNO} AS interno, (p.dados->'vendedor'->>'id')::bigint AS vendedor_id,
             (p.dados->'taxas'->>'valorBase')::numeric AS valor_base,
             COALESCE((p.dados->'tributacao'->>'totalIPI')::numeric, (p.dados->>'totalIPI')::numeric, 0) AS ipi,
-            (p.dados->'taxas') IS NOT NULL AS tem_taxas,
+            ((p.dados->'taxas') IS NOT NULL OR ${INTERNO}) AS tem_taxas,
             nf.numero AS nf_numero, nf.serie AS nf_serie, nf.data_emissao AS nf_data, nf.valor_nota AS nf_valor
        FROM pedidos_bling p LEFT JOIN bling_situacoes s ON s.id = p.situacao_id
        ${base === 'nota' ? 'JOIN' : 'LEFT JOIN'} notas_bling nf ON nf.id = p.nota_fiscal_id${base === 'nota' ? ' AND nf.situacao IN (5, 6, 7)' : ''}
@@ -110,7 +118,8 @@ export async function analisarMarketplace(db, opcoes = {}) {
     // sem itens importados: total no Bling − IPI. Desconto = preço cheio − valor base (promoção, cupom, preço por quantidade…)
     const somaIt = its.reduce((s, i) => s + (num(i.valor_total) || num(i.valor) * num(i.quantidade)), 0);
     p.preco_cheio = r2(somaIt > 0 ? somaIt : Math.max(p.total_bling - ipi, 0) || total);
-    p.desconto = r2(p.preco_cheio - total);
+    // desconto = preço cheio − o que foi pago pelos produtos (na venda direta o total do pedido inclui frete e IPI)
+    p.desconto = r2(p.preco_cheio - (p.interno ? total - frete - ipi : total));
     resumo.precoCheio += p.preco_cheio; resumo.desconto += p.desconto;
     if (!its.length) { resumo.semItens++; linhasPedidos.push({ ...p, liquido: r2(liquido), base: r2(base), componentes: [], aviso: 'pedido sem itens importados' }); continue; }
 
@@ -168,6 +177,7 @@ export async function analisarMarketplace(db, opcoes = {}) {
 
   if (nomesSemPeso.size) avisos.add(`Sem peso cadastrado no Bling (ficam fora do rateio pelo peso; configure como valor fixo ou cadastre o peso): ${[...nomesSemPeso].slice(0, 8).join('; ')}${nomesSemPeso.size > 8 ? '…' : ''}.`);
   if (resumo.semTaxas) avisos.add(`${resumo.semTaxas} pedido(s) sem as taxas do marketplace no Bling: considerados sem comissão e sem frete.`);
+  if (pedidos.some((p) => p.interno)) avisos.add('Venda direta (vendedores internos): sem comissão; "frete" é o frete cobrado do cliente no pedido, que é repassado à transportadora. Vendido = total do pedido (produtos + frete + IPI).');
   if (base === 'pedido' && nf !== 'todos') {
     const fora = +(await db.query(`SELECT COUNT(*) AS n FROM pedidos_bling p LEFT JOIN notas_bling nf ON nf.id = p.nota_fiscal_id
        WHERE p.data BETWEEN $1::date AND $2::date AND ${filtroCanal} AND ${nf === 'com' ? `NOT (${COM_NF})` : COM_NF}`, params)).rows[0].n;
@@ -189,5 +199,5 @@ export async function analisarMarketplace(db, opcoes = {}) {
   resumo.porKg = resumo.pesoVar > 0 ? r4((resumo.base - resumo.fixo) / resumo.pesoVar) : null;
   resumo.pctRetido = resumo.total > 0 ? Math.round((resumo.comissao + resumo.frete) / resumo.total * 1000) / 10 : null;
 
-  return { periodo: { de, ate }, canal, base, nf, descontarIpi, resumo, produtos, anuncios, pedidos: linhasPedidos, fixos, avisos: [...avisos] };
+  return { periodo: { de, ate }, canal, base, nf, vendedor, descontarIpi, resumo, produtos, anuncios, pedidos: linhasPedidos, fixos, avisos: [...avisos] };
 }
