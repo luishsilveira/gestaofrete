@@ -42,6 +42,7 @@ const propostas = {
 };
 let proximo = 400; const chamadas = [];
 const contatosNovos = [];
+let blingLiquido = false;
 const contatosCad = { 9: { id: 9, nome: 'MAICON BEDIN', tipo: 'F', numeroDocumento: '25521630848',
   endereco: { geral: { endereco: 'Rua A', numero: '10', complemento: '', bairro: 'Centro', cep: '01310-100', municipio: 'São Paulo', uf: 'SP' } } } };
 let proximoPed = 900, recusarPedido = false, totalPedido = null;
@@ -57,6 +58,10 @@ globalThis.fetch = async (url, opt = {}) => {
     const id = ++proximo;
     propostas[id] = { ...structuredClone(b), id, numero: 160000 + id, total: 999,
       itens: b.itens.map((i, k) => { const { descricao, ...resto } = i; return { ...resto, id: 7000 + k }; }) };
+    if (blingLiquido) { // como o Bling real: devolve o preço já com o desconto e o total de produtos
+      propostas[id].itens = propostas[id].itens.map((i) => ({ ...i, valor: Math.round(i.valor * (1 - (+i.desconto || 0) / 100) * 1e10) / 1e10 }));
+      propostas[id].totalProdutos = Math.round(propostas[id].itens.reduce((t, i) => t + i.quantidade * i.valor, 0) * 100) / 100;
+    }
     return R(201, { data: { id } });
   }
   if ((m = u.match(/^\/propostas-comerciais\/(\d+)$/))) {
@@ -348,15 +353,15 @@ t('salva dados de impressão', r.status === 200 && r.j.telefone === '(51) 9999-0
 
 // ---------- desconto do item no Bling é % (caso da proposta 159707)
 let ib = itensDeBling({ totalProdutos: 5854.2, itens: [{ produto: { id: 1 }, codigo: 'D110200', quantidade: 3000, valor: 1.7714, desconto: 1.59 }, { produto: { id: 2 }, quantidade: 3000, valor: 0.18, desconto: 0 }] });
-t('Bling devolve o preço líquido: mantém o valor e zera o desconto', ib[0].valor === 1.7714 && ib[0].desconto === 0 && ib[1].valor === 0.18);
+t('Bling devolve o preço com desconto: volta ao preço de lista e mantém o %', ib[0].valor === 1.8 && ib[0].desconto === 1.59 && ib[1].valor === 0.18 && ib[1].desconto === 0);
 ib = itensDeBling({ totalProdutos: 5854.14, itens: [{ quantidade: 3000, valor: 1.8, desconto: 1.59 }, { quantidade: 3000, valor: 0.18, desconto: 0 }] });
-t('Bling devolve o preço cheio: aplica o % no preço local', ib[0].valor === 1.7714 && ib[0].desconto === 0);
+t('Bling devolve o preço de lista: mantém lista e %', ib[0].valor === 1.8 && ib[0].desconto === 1.59);
 r = await api('/api/propostas-app', 'POST', { ...loc, itens: [{ ...loc.itens[0], valor: 1.8, desconto: 1.59 }], frete_original: 10 });
-t('desconto por item não é mais gravado', r.j.itens[0].desconto === 0 && r.j.itens[0].valor === 1.8);
+t('preço de lista e desconto % por item', r.j.itens[0].desconto === 1.59 && r.j.itens[0].valor === 1.8 && r.j.produtos === Math.round(2 * 1.8 * (1 - 0.0159) * 100) / 100);
 const idD = r.j.id;
 r = await api(`/api/propostas-app/${idD}/enviar`, 'POST', {});
 const pD = chamadas.filter((x) => x.m === 'POST').pop().b;
-t('envio sem desconto no item e com o preço digitado', pD.itens[0].valor === 1.8 && (pD.itens[0].desconto == null || pD.itens[0].desconto === 0));
+t('envio: preço de lista e desconto % no item', pD.itens[0].valor === 1.8 && pD.itens[0].desconto === 1.59);
 t('descrição do item mantida depois do envio', r.j.proposta.itens[0].descricao === 'Slab' && r.j.proposta.itens[0].codigo === 'SLAB');
 
 // ---------- busca de cliente sem CPF/CNPJ e com abreviação
@@ -369,6 +374,20 @@ t('acha pelo código do cadastro', r.j.clientes.some((c) => c.id === 555));
 const { deBling } = await import('../src/propostaApp.js');
 t('desconto da proposta em R$', deBling({ desconto: { valor: 15, unidade: 'REAL' }, totalProdutos: 200 }).desconto === 15);
 t('desconto da proposta em % vira R$', deBling({ desconto: { valor: 10, unidade: 'PERCENTUAL' }, totalProdutos: 200 }).desconto === 20);
+
+// ---------- Bling devolve o preço com desconto (como o real): conferência ok e pedido sem desconto em dobro
+await api('/api/bling/envio-config', 'POST', { modo: 'teste', numero_teste: '159504' });
+blingLiquido = true;
+r = await api('/api/propostas-app', 'POST', { ...loc, itens: [{ ...loc.itens[0], quantidade: 3000, valor: 1.8, desconto: 1.59 }], frete_original: 10 });
+const idL = r.j.id;
+t('total do item como no Bling (3000 × 1,77138 = 5.314,14)', r.j.produtos === 5314.14);
+r = await api(`/api/propostas-app/${idL}/enviar`, 'POST', {});
+t('conferência ok mesmo com o Bling devolvendo o preço com desconto', r.status === 200 && r.j.ok && r.j.proposta.itens[0].valor === 1.8 && r.j.proposta.itens[0].desconto === 1.59);
+totalPedido = null;
+r = await api(`/api/propostas-app/${idL}/pedido`, 'POST', {});
+const pL = chamadas.filter((x) => x.m === 'POSTPED').pop().b;
+t('pedido: preço de lista + desconto % (sem desconto em dobro)', pL.itens[0].valor === 1.8 && pL.itens[0].desconto === 1.59);
+blingLiquido = false;
 
 // ---------- cadastro de cliente novo
 const { cpfValido, cnpjValido } = await import('../src/clienteApp.js');

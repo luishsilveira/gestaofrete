@@ -66,6 +66,7 @@ CREATE INDEX IF NOT EXISTS cotacoes_proposta_app_idx ON cotacoes (proposta_app_i
 `;
 
 const r2 = (v) => Math.round(((+v || 0) + Number.EPSILON) * 100) / 100;
+const r10 = (v) => Math.round((+v || 0) * 1e10) / 1e10;
 const r4 = (v) => Math.round(((+v || 0) + Number.EPSILON) * 10000) / 10000;
 const erro = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const txt = (v, max = 4000) => String(v ?? '').replace(/\r\n/g, '\n').slice(0, max);
@@ -86,7 +87,8 @@ export function impressao(p) {
   const tr = p.transporte || {};
   return JSON.stringify({
     c: idOuNull(p.contato && p.contato.id),
-    i: (p.itens || []).map((i) => [idOuNull(i.produto && i.produto.id) || String(i.codigo || ''), r4(i.quantidade), r2(i.valor), r2(valorDesconto(i.desconto))].join('|')),
+    i: (p.itens || []).map((i) => [idOuNull(i.produto && i.produto.id) || String(i.codigo || ''), r4(i.quantidade), r2(valorDesconto(i.desconto))].join('|')),
+    ...(p.totalProdutos != null ? { tp: r2(p.totalProdutos) } : {}),
     d: r2(valorDesconto(p.desconto)),
     f: r2(tr.frete ?? p.frete),
     t: idTransportador(tr),
@@ -98,13 +100,13 @@ export function impressao(p) {
 export function diferencas(a, b) {
   if (!a || !b) return [];
   const x = JSON.parse(a), y = JSON.parse(b);
-  const nomes = { c: 'cliente', i: 'itens', d: 'desconto', f: 'frete', t: 'transportador', o: 'observações', oi: 'observação interna' };
-  return Object.keys(nomes).filter((k) => JSON.stringify(x[k]) !== JSON.stringify(y[k])).map((k) => nomes[k]);
+  const nomes = { c: 'cliente', i: 'itens', tp: 'valor dos itens', d: 'desconto', f: 'frete', t: 'transportador', o: 'observações', oi: 'observação interna' };
+  return Object.keys(nomes).filter((k) => (k in x && k in y) && JSON.stringify(x[k]) !== JSON.stringify(y[k])).map((k) => nomes[k]);
 }
 
 // ---------------------------------------------------------------- local ↔ formato do Bling
 export function totaisLocal(p) {
-  const tot = (i) => r2((+i.quantidade || 0) * (+i.valor || 0)) - (+i.desconto || 0);
+  const tot = (i) => r2((+i.quantidade || 0) * (+i.valor || 0) * (1 - (+i.desconto || 0) / 100));
   const produtos = r2((p.itens || []).reduce((s, i) => s + tot(i), 0));
   const ipi = r2((p.itens || []).reduce((s, i) => s + (i.aliquota_ipi != null ? tot(i) * (+i.aliquota_ipi) / 100 : 0), 0));
   return { produtos, ipi, total: r2(produtos - (+p.desconto || 0) + ipi + (+p.frete || 0)) };
@@ -128,9 +130,10 @@ function itensBling(itens, extras = {}, modeloItem) {
     o.descricao = i.descricao || undefined;
     o.unidade = i.unidade || undefined;
     o.quantidade = r4(i.quantidade);
-    o.valor = r4(i.valor);
-    // sem desconto por item (no Bling o desconto do item é %): o preço enviado já é o preço líquido
-    if (modeloItem && 'desconto' in modeloItem) o.desconto = comDesconto(modeloItem.desconto, 0);
+    o.valor = r10(i.valor);
+    // item: preço de lista (valor) + desconto em % (como no Bling: Preço lista, Desc %, Preço un)
+    const pct = r4(i.desconto);
+    if (pct || (modeloItem && 'desconto' in modeloItem)) o.desconto = modeloItem && modeloItem.desconto && typeof modeloItem.desconto === 'object' ? { valor: pct, unidade: 'PERCENTUAL' } : pct;
     // IPI: a alíquota informada na proposta; sem ela, a usada antes para o produto
     if (i.aliquota_ipi != null && i.aliquota_ipi !== '') o.aliquotaIPI = r2(i.aliquota_ipi);
     else { const ex = i.produto_id ? extras[+i.produto_id] : null; if (ex && ex.aliquotaIPI != null) o.aliquotaIPI = ex.aliquotaIPI; }
@@ -179,25 +182,31 @@ export function corpoAlterado(atual, p, { extras = {} } = {}) {
 }
 
 // Proposta do Bling → campos locais.
-// Itens do Bling → itens locais. No Bling o desconto do item é PERCENTUAL. Aqui não há desconto por item:
-// o preço local é o preço líquido. Para saber se o "valor" devolvido já vem com o desconto aplicado,
-// compara as duas somas com o total de produtos da proposta.
+// Itens do Bling → itens locais: preço de lista (valor) e desconto em % — como na tela do Bling
+// (Preço lista, Desc %, Preço un = lista × (1 − %)). O "valor" que a API devolve pode ser o preço de lista
+// ou o preço já com desconto: decide comparando as duas somas com o total de produtos da proposta.
 export function itensDeBling(b) {
   const L = b.itens || [];
-  const pct = (i) => (i.desconto && typeof i.desconto === 'object' ? (String(i.desconto.unidade || '').toUpperCase() === 'REAL' ? null : +i.desconto.valor || 0) : +i.desconto || 0);
-  const somaBruta = L.reduce((s, i) => s + (+i.quantidade || 0) * (+i.valor || 0), 0);
-  const somaLiq = L.reduce((s, i) => s + (+i.quantidade || 0) * (+i.valor || 0) * (1 - (pct(i) || 0) / 100), 0);
+  const pctDe = (i) => {
+    const d = i.desconto;
+    if (d && typeof d === 'object') {
+      if (String(d.unidade || '').toUpperCase() === 'REAL') { const bruto = (+i.quantidade || 0) * (+i.valor || 0); return bruto > 0 ? (+d.valor || 0) / bruto * 100 : 0; }
+      return +d.valor || 0;
+    }
+    return +d || 0;
+  };
+  const somaLista = L.reduce((s, i) => s + (+i.quantidade || 0) * (+i.valor || 0) * (1 - pctDe(i) / 100), 0);
+  const somaLiq = L.reduce((s, i) => s + (+i.quantidade || 0) * (+i.valor || 0), 0);
   const tp = +b.totalProdutos;
-  const valorEhBruto = Number.isFinite(tp) && tp > 0 && Math.abs(somaLiq - tp) + 0.005 < Math.abs(somaBruta - tp);
+  const valorJaLiquido = L.some((i) => pctDe(i)) && Number.isFinite(tp) && tp > 0 && Math.abs(somaLiq - tp) + 0.005 < Math.abs(somaLista - tp);
   return L.map((i) => {
-    const d = pct(i);
-    let valor = +i.valor || 0;
-    if (d == null) valor = valor - (+i.desconto.valor || 0) / ((+i.quantidade) || 1); // desconto em R$ no item
-    else if (valorEhBruto && d) valor = valor * (1 - d / 100);
+    const pct = r4(pctDe(i));
+    let lista = +i.valor || 0;
+    if (valorJaLiquido && pct) lista = r4(lista / (1 - pct / 100));
     return {
       bling_item_id: idOuNull(i.id), produto_id: idOuNull(i.produto && i.produto.id),
       codigo: i.codigo || (i.produto && i.produto.codigo) || null, descricao: i.descricao || (i.produto && (i.produto.nome || i.produto.descricao)) || null,
-      unidade: i.unidade || null, quantidade: r4(i.quantidade), valor: r4(valor), desconto: 0,
+      unidade: i.unidade || null, quantidade: r4(i.quantidade), valor: r10(lista), desconto: pct,
       aliquota_ipi: i.aliquotaIPI != null && Number.isFinite(+i.aliquotaIPI) ? r2(i.aliquotaIPI) : null,
     };
   });
@@ -274,7 +283,7 @@ function limparItens(itens) {
   return itens.slice(0, 200).map((i) => ({
     bling_item_id: idOuNull(i.bling_item_id), produto_id: idOuNull(i.produto_id), codigo: txt(i.codigo, 60) || null,
     descricao: txt(i.descricao, 300) || null, unidade: txt(i.unidade, 10) || null,
-    quantidade: r4(i.quantidade), valor: r4(i.valor), desconto: 0,
+    quantidade: r4(i.quantidade), valor: r10(i.valor), desconto: Math.min(99.99, Math.max(0, r4(i.desconto))),
     aliquota_ipi: i.aliquota_ipi === '' || i.aliquota_ipi == null || !Number.isFinite(+i.aliquota_ipi) ? null : Math.min(100, Math.max(0, r2(i.aliquota_ipi))),
   })).filter((i) => i.produto_id || i.codigo || i.descricao);
 }

@@ -9,7 +9,7 @@
 // Modo do envio: desligado bloqueia; teste só gera pedido de proposta de teste (marca [TESTE]); ligado gera.
 import { tokenValido, blingGet } from './bling.js';
 import { configEnvio, lerPropostaBling, blingEscrever } from './propostaBling.js';
-import { obter } from './propostaApp.js';
+import { obter, itensDeBling } from './propostaApp.js';
 import { lerCondicao, parcelas } from './pagamento.js';
 
 export const SCHEMA_PEDIDO_APP = `
@@ -68,14 +68,15 @@ export function corpoPedido(prop, modelo, { data = hojeSP(), teste = false, cond
   }
   const mi = modelo && Array.isArray(modelo.itens) ? modelo.itens[0] : null;
   const formaDesc = (d, v) => (d && typeof d === 'object' ? { valor: r2(v), unidade: 'REAL' } : r2(v));
-  c.itens = (prop.itens || []).map((i) => {
+  const locs = itensDeBling(prop); // preço de lista e % de cada item
+  c.itens = (prop.itens || []).map((i, k) => {
     const o = {};
     if (idDe(i.produto)) o.produto = { id: idDe(i.produto) };
     for (const k of ['codigo', 'descricao', 'unidade', 'aliquotaIPI', 'descricaoDetalhada']) if (i[k] != null && i[k] !== '') o[k] = i[k];
     o.quantidade = +i.quantidade;
-    o.valor = +i.valor;
-    const d = valorDe(i.desconto);
-    if (d) o.desconto = mi && 'desconto' in mi ? (typeof mi.desconto === 'object' ? { valor: r2(d), unidade: 'REAL' } : r2(d)) : r2(d);
+    o.valor = locs[k] ? locs[k].valor : +i.valor;
+    const pct = locs[k] ? locs[k].desconto : 0;
+    if (pct || (mi && 'desconto' in mi)) o.desconto = mi && mi.desconto && typeof mi.desconto === 'object' ? { valor: pct, unidade: 'PERCENTUAL' } : pct;
     return o;
   });
   const dg = valorDe(prop.desconto);
