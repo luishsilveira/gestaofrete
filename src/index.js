@@ -15,7 +15,7 @@ import { rastrear, listaCadeia } from './cadeia.js';
 import * as PA from './propostaApp.js';
 import * as AC from './acrescimo.js';
 import * as PED from './pedidoApp.js';
-import { formasPagamento } from './pagamento.js';
+import { formasPagamento, vendedores } from './pagamento.js';
 import { dadosCnpj, criarCliente } from './clienteApp.js';
 import { SCHEMA_DOCS, buscarPedido, buscarProposta, buscarNota, completarProdutos, gravarPedidos, gravarPropostas, gravarNotas, sincronizarTudo } from './sync.js';
 
@@ -703,6 +703,7 @@ export default {
         if (url.pathname === '/api/propostas-app/clientes') return json({ clientes: await comBanco(env, ctx, (db) => PA.buscarClientes(env, db, q.get('q'))) });
         if (url.pathname === '/api/propostas-app/cnpj') return json(await dadosCnpj(q.get('c')));
         if (url.pathname === '/api/propostas-app/cliente-novo' && request.method === 'POST') { const d = await corpoJson(); return json(await comBanco(env, ctx, (db) => criarCliente(env, db, d, usuario)), 201); }
+        if (url.pathname === '/api/propostas-app/vendedores') return json({ vendedores: await comBanco(env, ctx, (db) => vendedores(env, db)) });
         if (url.pathname === '/api/propostas-app/formas-pagamento') return json({ formas: await comBanco(env, ctx, (db) => formasPagamento(env, db)) });
         if (url.pathname === '/api/propostas-app/impressao') return json(await comBanco(env, ctx, (db) => PA.lerImpressao(db)));
         if (url.pathname === '/api/propostas-app/transportadoras') return json({ transportadoras: await comBanco(env, ctx, (db) => PA.transportadorasCadastro(db)) });

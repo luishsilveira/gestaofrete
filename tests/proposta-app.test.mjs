@@ -74,6 +74,7 @@ globalThis.fetch = async (url, opt = {}) => {
     const id = ++proximoPed; pedidos[id] = { ...structuredClone(b), id, numero: 5000 + id, total: totalPedido ?? 999 }; return R(201, { data: { id } });
   }
   if ((m = u.match(/^\/pedidos\/vendas\/(\d+)$/))) return pedidos[m[1]] ? R(200, { data: structuredClone(pedidos[m[1]]) }) : R(404, {});
+  if (u.startsWith('/vendedores')) return R(200, { data: [{ id: 77, contato: { id: 1, nome: 'Lisiane Bueno', situacao: 'A' } }, { id: 78, contato: { id: 2, nome: 'Antigo', situacao: 'I' } }, { id: 79, contato: { id: 3, nome: 'Bruno' } }] });
   if (u.startsWith('/formas-pagamentos')) return R(200, { data: [{ id: 66, descricao: 'Boleto', situacao: 1 }, { id: 67, descricao: 'PIX', situacao: 1 }, { id: 68, descricao: 'Velha', situacao: 0 }] });
   if ((m = u.match(/^\/contatos\/(\d+)$/)) && contatosCad[m[1]]) return R(200, { data: contatosCad[m[1]] });
   if (u.startsWith('https://brasilapi.com.br/api/cnpj/v1/')) return R(200, { razao_social: 'PLASTICOS EXEMPLO LTDA', nome_fantasia: 'EXEMPLO', cep: '95700000', descricao_tipo_de_logradouro: 'RUA', logradouro: 'DAS FLORES', numero: '100', bairro: 'CENTRO', municipio: 'BENTO GONCALVES', uf: 'RS', ddd_telefone_1: '5430000000' });
@@ -388,6 +389,19 @@ r = await api(`/api/propostas-app/${idL}/pedido`, 'POST', {});
 const pL = chamadas.filter((x) => x.m === 'POSTPED').pop().b;
 t('pedido: preço de lista + desconto % (sem desconto em dobro)', pL.itens[0].valor === 1.8 && pL.itens[0].desconto === 1.59);
 blingLiquido = false;
+
+// ---------- vendedor
+r = await api('/api/propostas-app/vendedores');
+t('vendedores ativos do Bling', r.status === 200 && r.j.vendedores.map((v) => v.nome).join() === 'Bruno,Lisiane Bueno');
+r = await api('/api/propostas-app', 'POST', { ...loc, frete_original: 10, vendedor_id: 79, vendedor_nome: 'Bruno' });
+t('salva o vendedor', +r.j.vendedor_id === 79 && r.j.vendedor_nome === 'Bruno');
+const idV = r.j.id;
+r = await api(`/api/propostas-app/${idV}/enviar`, 'POST', {});
+const pV = chamadas.filter((x) => x.m === 'POST').pop().b;
+t('vendedor escolhido vai para o Bling (no lugar do modelo)', pV.vendedor.id === 79);
+r = await api('/api/propostas-app', 'POST', { ...r.j.proposta, vendedor_id: 77, vendedor_nome: 'Lisiane Bueno' });
+r = await api(`/api/propostas-app/${idV}/enviar`, 'POST', {});
+t('troca de vendedor no PUT', chamadas.filter((x) => x.m === 'PUT').pop().b.vendedor.id === 77);
 
 // ---------- cadastro de cliente novo
 const { cpfValido, cnpjValido } = await import('../src/clienteApp.js');

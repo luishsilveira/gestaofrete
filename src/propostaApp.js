@@ -58,6 +58,8 @@ ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS acrescimo_pct NUMERIC(7,3);
 ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS acrescimo_origem TEXT;
 ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS prazo TEXT;
 ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS cotacao_online TEXT;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS vendedor_id BIGINT;
+ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS vendedor_nome TEXT;
 ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS forma_pagamento_id BIGINT;
 ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS forma_pagamento TEXT;
 ALTER TABLE propostas_app ADD COLUMN IF NOT EXISTS condicao_pagamento TEXT;
@@ -66,6 +68,7 @@ CREATE INDEX IF NOT EXISTS cotacoes_proposta_app_idx ON cotacoes (proposta_app_i
 `;
 
 const r2 = (v) => Math.round(((+v || 0) + Number.EPSILON) * 100) / 100;
+const r6 = (v) => Math.round((+v || 0) * 1e6) / 1e6;
 const r10 = (v) => Math.round((+v || 0) * 1e10) / 1e10;
 const r4 = (v) => Math.round(((+v || 0) + Number.EPSILON) * 10000) / 10000;
 const erro = (msg, status = 400) => Object.assign(new Error(msg), { status });
@@ -132,7 +135,7 @@ function itensBling(itens, extras = {}, modeloItem) {
     o.quantidade = r4(i.quantidade);
     o.valor = r10(i.valor);
     // item: preço de lista (valor) + desconto em % (como no Bling: Preço lista, Desc %, Preço un)
-    const pct = r4(i.desconto);
+    const pct = r6(i.desconto);
     if (pct || (modeloItem && 'desconto' in modeloItem)) o.desconto = modeloItem && modeloItem.desconto && typeof modeloItem.desconto === 'object' ? { valor: pct, unidade: 'PERCENTUAL' } : pct;
     // IPI: a alíquota informada na proposta; sem ela, a usada antes para o produto
     if (i.aliquota_ipi != null && i.aliquota_ipi !== '') o.aliquotaIPI = r2(i.aliquota_ipi);
@@ -149,6 +152,7 @@ export function corpoNovo(modelo, p, { teste = false, extras = {} } = {}) {
   const c = {};
   for (const k of DO_MODELO) if (modelo && modelo[k] != null) c[k] = structuredClone(modelo[k]);
   c.data = p.data || hojeSP();
+  if (p.vendedor_id) c.vendedor = { id: +p.vendedor_id };
   c.contato = { id: +p.contato_id };
   const mi = modelo && Array.isArray(modelo.itens) ? modelo.itens[0] : null;
   c.itens = itensBling((p.itens || []).map((i) => ({ ...i, bling_item_id: null })), extras, mi);
@@ -167,6 +171,7 @@ export function corpoNovo(modelo, p, { teste = false, extras = {} } = {}) {
 export function corpoAlterado(atual, p, { extras = {} } = {}) {
   const c = structuredClone(atual);
   c.data = p.data || atual.data;
+  if (p.vendedor_id) c.vendedor = { ...(atual.vendedor && typeof atual.vendedor === 'object' ? atual.vendedor : {}), id: +p.vendedor_id };
   c.contato = { ...(atual.contato || {}), id: +p.contato_id };
   const mi = Array.isArray(atual.itens) ? atual.itens[0] : null;
   c.itens = itensBling(p.itens, extras, mi);
@@ -200,7 +205,7 @@ export function itensDeBling(b) {
   const tp = +b.totalProdutos;
   const valorJaLiquido = L.some((i) => pctDe(i)) && Number.isFinite(tp) && tp > 0 && Math.abs(somaLiq - tp) + 0.005 < Math.abs(somaLista - tp);
   return L.map((i) => {
-    const pct = r4(pctDe(i));
+    const pct = r6(pctDe(i));
     let lista = +i.valor || 0;
     if (valorJaLiquido && pct) lista = r4(lista / (1 - pct / 100));
     return {
@@ -228,6 +233,7 @@ export function deBling(b) {
   const tr = b.transporte || {};
   return {
     data: b.data || null,
+    vendedor_id: idOuNull(b.vendedor && b.vendedor.id),
     contato_id: idOuNull(b.contato && b.contato.id),
     cliente: (b.contato && b.contato.nome) || null,
     documento: (b.contato && b.contato.numeroDocumento) || null,
@@ -283,7 +289,7 @@ function limparItens(itens) {
   return itens.slice(0, 200).map((i) => ({
     bling_item_id: idOuNull(i.bling_item_id), produto_id: idOuNull(i.produto_id), codigo: txt(i.codigo, 60) || null,
     descricao: txt(i.descricao, 300) || null, unidade: txt(i.unidade, 10) || null,
-    quantidade: r4(i.quantidade), valor: r10(i.valor), desconto: Math.min(99.99, Math.max(0, r4(i.desconto))),
+    quantidade: r4(i.quantidade), valor: r10(i.valor), desconto: Math.min(99.99, Math.max(0, r6(i.desconto))),
     aliquota_ipi: i.aliquota_ipi === '' || i.aliquota_ipi == null || !Number.isFinite(+i.aliquota_ipi) ? null : Math.min(100, Math.max(0, r2(i.aliquota_ipi))),
   })).filter((i) => i.produto_id || i.codigo || i.descricao);
 }
@@ -312,6 +318,7 @@ export async function salvar(db, b, usuario) {
     cep: String(b.cep || '').replace(/\D/g, '').slice(0, 8) || null, cidade: txt(b.cidade, 120) || null, uf: txt(b.uf, 2).toUpperCase() || null,
     peso: numOuNull(b.peso), valor_nf: numOuNull(b.valor_nf), volumes: idOuNull(b.volumes),
     prazo: txt(b.prazo, 40) || null, cotacao_online: txt(b.cotacao_online, 60) || null,
+    vendedor_id: idOuNull(b.vendedor_id), vendedor_nome: idOuNull(b.vendedor_id) ? txt(b.vendedor_nome, 120) || null : null,
     forma_pagamento_id: idOuNull(b.forma_pagamento_id), forma_pagamento: txt(b.forma_pagamento, 120) || null,
     condicao_pagamento: textoCondicao(lerCondicao(b.condicao_pagamento)) || null,
   };
@@ -556,6 +563,7 @@ export async function trazerDoBling(env, db, id, usuario, fetchImpl = fetch) {
     d.observacao_interna, d.aos_cuidados_de, d.bling_numero, d.bling_total, impressao(b), usuario, r2(d.frete / (1 + ac.pct / 100)), ac.pct, ac.origem]);
   const nt = await nomeTransportadora(db, d.transportador_id);
   if (nt) await db.query('UPDATE propostas_app SET transportadora = $2 WHERE id = $1 AND transportadora IS DISTINCT FROM $2', [id, nt]);
+  if (d.vendedor_id) await db.query('UPDATE propostas_app SET vendedor_id = $2 WHERE id = $1', [id, d.vendedor_id]);
   return obter(db, id);
 }
 
@@ -579,6 +587,7 @@ export async function abrirDoBling(env, db, numero, usuario, fetchImpl = fetch) 
     d.observacao_interna, d.aos_cuidados_de, r.rows[0].id, d.bling_numero, d.bling_total, impressao(b), usuario, r2(d.frete / (1 + ac.pct / 100)), ac.pct, ac.origem]);
   const nt = await nomeTransportadora(db, d.transportador_id);
   if (nt) await db.query('UPDATE propostas_app SET transportadora = $2 WHERE id = $1', [ins.rows[0].id, nt]);
+  if (d.vendedor_id) await db.query('UPDATE propostas_app SET vendedor_id = $2 WHERE id = $1', [ins.rows[0].id, d.vendedor_id]);
   return obter(db, ins.rows[0].id);
 }
 

@@ -408,7 +408,7 @@ async function iniciarOnline(){
 // ---------- Propostas feitas aqui (gravadas no Bling) ----------
 // A cotação do frete roda dentro da proposta: usa o mesmo motor da calculadora (os campos da calculadora são
 // preenchidos por trás e o resultado é mostrado aqui). Cada cotação concluída fica no histórico da proposta.
-let PA=null, PA_LISTA=[], PA_COT=null, PA_INFO={}, PA_MANUAL={peso:false,nf:false}, PA_OPC=null, PA_TRS=null, PA_FORMAS=null;
+let PA=null, PA_LISTA=[], PA_COT=null, PA_INFO={}, PA_MANUAL={peso:false,nf:false}, PA_OPC=null, PA_TRS=null, PA_FORMAS=null, PA_VENDS=null;
 const nBR=v=>{ let s=String(v??'').trim(); if(!s) return 0; if(s.includes(',')) s=s.replace(/\./g,'').replace(',','.'); return +s||0; };
 const n4=v=>(+v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:4});
 const n3=v=>(+v||0).toLocaleString('pt-BR',{maximumFractionDigits:3});
@@ -465,7 +465,7 @@ function preencherEditor(){
   $('pa_enviar').textContent=p.bling_id?'Salvar e atualizar no Bling':'Salvar e criar no Bling';
   $('pa_hist').classList.toggle('hide',!p.id); $('pa_hist_n').textContent=p.n_cotacoes?`(${p.n_cotacoes})`:'';
   if(!PA_COT) $('pa_cot_res').innerHTML='';
-  desenharTransp(); carregarTranspPA(); desenharFormas(); carregarFormasPA(); $('pa_cond').value=p.condicao_pagamento||'';
+  desenharTransp(); carregarTranspPA(); desenharFormas(); carregarFormasPA(); desenharVendedores(); carregarVendedoresPA(); $('pa_cond').value=p.condicao_pagamento||'';
   desenharItens();
 }
 function mostrarCliente(){
@@ -476,10 +476,13 @@ function desenharItens(){
   const tb=$('pa_itens');
   tb.innerHTML=PA.itens.length?PA.itens.map((i,k)=>`<tr data-k="${k}"><td>${esc(i.codigo||'')}</td><td><input data-c="descricao" value="${esc(i.descricao||'')}"></td><td>${esc(i.unidade||'')}</td>
     <td class="num"><input class="num" data-c="quantidade" inputmode="decimal" value="${n4(i.quantidade)}"></td><td class="num"><input class="num" data-c="valor" inputmode="decimal" value="${n6(i.valor)}" title="Preço de lista"></td>
-    <td class="num"><input class="num" data-c="desconto" inputmode="decimal" style="max-width:70px" value="${+i.desconto?String(+i.desconto).replace('.',','):''}" placeholder="0"></td><td class="num pa-liq">${n6(liqUn(i))}</td>
+    <td class="num"><input class="num" data-c="desconto" inputmode="decimal" style="max-width:70px" value="${+i.desconto?(+i.desconto).toLocaleString('pt-BR',{maximumFractionDigits:4}):''}" title="${+i.desconto?String(+i.desconto).replace('.',',')+'%':''}" placeholder="0"></td><td class="num"><input class="num" data-c="liq" inputmode="decimal" title="Preço com desconto: ao alterar, o Desc % é recalculado pelo preço de lista" value="${n6(liqUn(i))}"></td>
     <td class="num"><input class="num" data-c="aliquota_ipi" inputmode="decimal" style="max-width:70px" value="${i.aliquota_ipi!=null?String(i.aliquota_ipi).replace('.',','):''}" placeholder="—"></td><td class="num" data-tot>${brl(liqTot(i))}</td>
     <td><button class="btn btn2" data-rm title="Remover">✕</button></td></tr>`).join(''):'<tr><td colspan="10" class="small">Nenhum item. Busque um produto abaixo.</td></tr>';
-  tb.querySelectorAll('input').forEach(inp=>inp.onchange=()=>{ const k=+inp.closest('tr').dataset.k, c=inp.dataset.c; PA.itens[k][c]=c==='descricao'?inp.value:(c==='aliquota_ipi'&&!inp.value.trim()?null:c==='desconto'?Math.min(99.99,Math.max(0,nBR(inp.value))):nBR(inp.value)); setTimeout(desenharItens,0); });
+  tb.querySelectorAll('input').forEach(inp=>inp.onchange=()=>{ const k=+inp.closest('tr').dataset.k, c=inp.dataset.c; if(c==='liq'){ const it=PA.itens[k], un=nBR(inp.value), lista=+it.valor||0;
+      if(!(lista>0)||un>=lista){ if(!(lista>0)||un>lista) it.valor=un; it.desconto=0; } else it.desconto=Math.round((1-un/lista)*100*1e6)/1e6;
+      setTimeout(desenharItens,0); return; }
+    PA.itens[k][c]=c==='descricao'?inp.value:(c==='aliquota_ipi'&&!inp.value.trim()?null:c==='desconto'?Math.min(99.99,Math.max(0,nBR(inp.value))):nBR(inp.value)); setTimeout(desenharItens,0); });
   tb.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ PA.itens.splice(+b.closest('tr').dataset.k,1); setTimeout(desenharItens,0); });
   totaisPA(); estimarCarga();
 }
@@ -520,6 +523,7 @@ function lerEditor(){
     transportador_id:PA.transportador_id||null, acrescimo_pct:PA.acrescimo_pct, acrescimo_origem:PA.acrescimo_origem==='manual'?'manual':'regra', frete_original:nBR($('pa_forig').value), desconto:nBR($('pa_desc').value),
     cep:$('pa_cep').value.replace(/\D/g,''), peso:$('pa_peso').value.trim()?nBR($('pa_peso').value):null, valor_nf:$('pa_nf').value.trim()?nBR($('pa_nf').value):null, volumes:$('pa_vol').value.trim()||null,
     observacoes:$('pa_obs').value, observacao_interna:$('pa_obsi').value,
+    vendedor_id:$('pa_vend').value||null, vendedor_nome:$('pa_vend').value?$('pa_vend').selectedOptions[0].textContent:null,
     forma_pagamento_id:$('pa_forma').value||null, forma_pagamento:$('pa_forma').value?$('pa_forma').selectedOptions[0].textContent:null, condicao_pagamento:$('pa_cond').value.trim()};
 }
 // ----- observações no padrão do envio da cotação (o mesmo de src/propostaBling.js) -----
@@ -549,6 +553,14 @@ function aplicarObsPadrao(){
   $('pa_obs').value=juntarCondicaoPA(juntarLinhaPA($('pa_obs').value,linha,PA._linhas||[]));
   if(linha) PA._linhas=[...new Set([...(PA._linhas||[]),linha])];
 }
+// ----- vendedor (cadastro do Bling) -----
+async function carregarVendedoresPA(){ if(PA_VENDS) return; try{ PA_VENDS=(await api('/api/propostas-app/vendedores')).vendedores; }catch(e){ PA_VENDS=[]; } if(PA) desenharVendedores(); }
+function desenharVendedores(){
+  const sel=$('pa_vend'), at=PA.vendedor_id?String(PA.vendedor_id):'';
+  const L=[...(PA_VENDS||[])]; if(at&&!L.some(v=>String(v.id)===at)) L.unshift({id:at,nome:PA.vendedor_nome||('vendedor '+at)});
+  sel.innerHTML='<option value="">— o da proposta modelo —</option>'+L.map(v=>`<option value="${v.id}">${esc(v.nome)}</option>`).join(''); sel.value=at;
+}
+$('pa_vend').onchange=()=>{ PA.vendedor_id=$('pa_vend').value||null; PA.vendedor_nome=$('pa_vend').value?$('pa_vend').selectedOptions[0].textContent:null; };
 // ----- condição de pagamento -----
 async function carregarFormasPA(){ if(PA_FORMAS) return; try{ PA_FORMAS=(await api('/api/propostas-app/formas-pagamento')).formas; }catch(e){ PA_FORMAS=[]; $('pa_parc').innerHTML=`<span class="aviso">Formas de pagamento do Bling indisponíveis: ${esc(e.message)}</span>`; } if(PA) desenharFormas(); }
 function desenharFormas(){

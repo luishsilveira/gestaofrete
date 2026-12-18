@@ -56,3 +56,23 @@ export async function formasPagamento(env, db, fetchImpl = fetch) {
                   ON CONFLICT (chave) DO UPDATE SET valor = $1, atualizado_em = now()`, [JSON.stringify(formas)]);
   return formas;
 }
+
+// Vendedores do Bling (cache de 6 horas em app_config): [{ id, nome }].
+export async function vendedores(env, db, fetchImpl = fetch) {
+  const c = (await db.query(`SELECT valor, atualizado_em FROM app_config WHERE chave = 'vendedores'`)).rows[0];
+  if (c && Date.now() - new Date(c.atualizado_em).getTime() < 6 * 3600e3 && Array.isArray(c.valor)) return c.valor;
+  const token = await tokenValido(env, db, fetchImpl);
+  const lista = [];
+  for (let pagina = 1; pagina <= 5; pagina++) {
+    const j = await blingGet(token, `/vendedores?pagina=${pagina}&limite=100`, fetchImpl);
+    const d = (j && j.data) || [];
+    lista.push(...d);
+    if (d.length < 100) break;
+  }
+  const vs = lista.filter((v) => { const s = (v.contato && v.contato.situacao) || v.situacao; return !s || s === 'A' || +s === 1; })
+    .map((v) => ({ id: +v.id, nome: (v.contato && v.contato.nome) || v.nome || `Vendedor ${v.id}` }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  await db.query(`INSERT INTO app_config (chave, valor, atualizado_por) VALUES ('vendedores', $1, 'sistema')
+                  ON CONFLICT (chave) DO UPDATE SET valor = $1, atualizado_em = now()`, [JSON.stringify(vs)]);
+  return vs;
+}
