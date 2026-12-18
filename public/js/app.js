@@ -408,6 +408,7 @@ async function iniciarOnline(){
 // ---------- Propostas feitas aqui (gravadas no Bling) ----------
 // A cotação do frete roda dentro da proposta: usa o mesmo motor da calculadora (os campos da calculadora são
 // preenchidos por trás e o resultado é mostrado aqui). Cada cotação concluída fica no histórico da proposta.
+let EU_VEND=null, EU_EMAIL=''; // vendedor padrão do usuário logado (Usuários e perfis)
 let PA=null, PA_LISTA=[], PA_COT=null, PA_INFO={}, PA_MANUAL={peso:false,nf:false}, PA_OPC=null, PA_TRS=null, PA_FORMAS=null, PA_VENDS=null;
 const nBR=v=>{ let s=String(v??'').trim(); if(!s) return 0; if(s.includes(',')) s=s.replace(/\./g,'').replace(',','.'); return +s||0; };
 const n4=v=>(+v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:4});
@@ -435,6 +436,7 @@ async function pctPara(contatoId){ try{ const r=await api('/api/acrescimo/client
 async function novaProposta(){
   PA={id:null,data:new Date(Date.now()-3*3600e3).toISOString().slice(0,10),itens:[],desconto:0,frete:0,frete_original:0,observacoes:'',observacao_interna:'',estado:'rascunho',texto:'Rascunho (só aqui)'};
   const ac=await pctPara(null); PA.acrescimo_pct=ac.pct; PA.acrescimo_origem=ac.origem; PA._regra=ac;
+  if(EU_VEND){ PA.vendedor_id=EU_VEND.id; PA.vendedor_nome=EU_VEND.nome; }
   PA_MANUAL={peso:false,nf:false}; PA_COT=null; PA_OPC=null;
   preencherEditor(); mostrarEditor(true); $('pa_cli').focus();
 }
@@ -1227,8 +1229,8 @@ async function carregarAcesso(){
 }
 function desenharAcesso(){
   const eu=($('usuario').textContent||'').toLowerCase();
-  $('u_tab').innerHTML='<tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Situação</th><th>Último acesso</th><th></th></tr>'+ACS.usuarios.map((u,i)=>`<tr class="${u.ativo?'':'inativo'}">
-    <td>${esc(u.nome||'—')}</td><td>${esc(u.email)}</td><td>${esc(u.perfil)}</td><td>${u.ativo?'<span class="pill ok">ativo</span>':'<span class="pill off">inativo</span>'}</td>
+  $('u_tab').innerHTML='<tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Vendedor (Bling)</th><th>Situação</th><th>Último acesso</th><th></th></tr>'+ACS.usuarios.map((u,i)=>`<tr class="${u.ativo?'':'inativo'}">
+    <td>${esc(u.nome||'—')}</td><td>${esc(u.email)}</td><td>${esc(u.perfil)}</td><td class="small">${esc(u.vendedor_nome||'—')}</td><td>${u.ativo?'<span class="pill ok">ativo</span>':'<span class="pill off">inativo</span>'}</td>
     <td class="small">${u.ultimo_acesso?horaBR(u.ultimo_acesso):'nunca'}</td><td><a href="#" class="small" data-ued="${i}">editar</a></td></tr>`).join('');
   $('u_tab').querySelectorAll('[data-ued]').forEach(a=>a.onclick=e=>{ e.preventDefault(); formUsuario(ACS.usuarios[+a.dataset.ued]); });
   const nomes=Object.fromEntries(ACS.catalogo.map(p=>[p.chave,p.nome]));
@@ -1250,14 +1252,20 @@ function formUsuario(u){
       <div><label>Nome</label><input id="uf_nome" value="${esc(u&&u.nome||'')}"></div>
       <div><label>Perfil de acesso</label><select id="uf_perfil">${ACS.perfis.map(p=>`<option value="${p.id}" ${u&&u.perfil_id===p.id?'selected':''}>${esc(p.nome)}</option>`).join('')}</select></div>
       <div><label>Situação</label><select id="uf_ativo"><option value="1">Ativo</option><option value="0" ${u&&!u.ativo?'selected':''}>Inativo (sem acesso)</option></select></div>
+      <div><label>Vendedor padrão no Bling</label><select id="uf_vend"><option value="">— nenhum —</option>${u&&u.vendedor_id?`<option value="${u.vendedor_id}" selected>${esc(u.vendedor_nome||'vendedor '+u.vendedor_id)}</option>`:''}</select><div class="small">Já vem preenchido nas propostas novas deste usuário.</div></div>
     </div><p class="small resumo-perm" id="uf_resumo"></p></div>
     <div class="modal-rod">${u?'<a href="#" class="small err" id="uf_excluir">Excluir usuário</a>':''}<span class="small" id="uf_st"></span><span class="esp"></span>
       <button class="btn btn2" data-fechar>Cancelar</button><button class="btn" id="uf_salvar">Salvar</button></div>`);
   const nomes=Object.fromEntries(ACS.catalogo.map(c=>[c.chave,c.nome]));
   const resumo=()=>{ const p=ACS.perfis.find(x=>x.id===+$('uf_perfil').value); $('uf_resumo').textContent=p?'Este perfil libera: '+(p.sistema?'tudo, inclusive usuários e perfis.':(p.permissoes.map(k=>nomes[k]).join(' · ')||'nada.')):''; };
   $('uf_perfil').onchange=resumo; resumo();
+  (async()=>{ try{ const L=(await api('/api/propostas-app/vendedores')).vendedores, at=u&&u.vendedor_id?String(u.vendedor_id):'';
+    const sel=$('uf_vend'); if(!sel) return; const extra=at&&!L.some(v=>String(v.id)===at)?[{id:at,nome:u.vendedor_nome||'vendedor '+at}]:[];
+    sel.innerHTML='<option value="">— nenhum —</option>'+[...extra,...L].map(v=>`<option value="${v.id}">${esc(v.nome)}</option>`).join(''); sel.value=at; }
+    catch(e){ const d=$('uf_vend'); if(d) d.insertAdjacentHTML('afterend',`<div class="small err">Vendedores do Bling indisponíveis: ${esc(e.message)}</div>`); } })();
   $('uf_salvar').onclick=async()=>{ $('uf_salvar').disabled=true;
-    try{ ACS=await postJSON('/api/admin/usuarios',{email_original:u?u.email:null,email:$('uf_email').value,nome:$('uf_nome').value,perfil_id:+$('uf_perfil').value,ativo:$('uf_ativo').value==='1'});
+    try{ ACS=await postJSON('/api/admin/usuarios',{email_original:u?u.email:null,email:$('uf_email').value,nome:$('uf_nome').value,perfil_id:+$('uf_perfil').value,ativo:$('uf_ativo').value==='1',vendedor_id:$('uf_vend').value||null,vendedor_nome:$('uf_vend').value?$('uf_vend').selectedOptions[0].textContent:null});
+      if(($('uf_email').value||'').trim().toLowerCase()===EU_EMAIL) EU_VEND=$('uf_vend').value?{id:+$('uf_vend').value,nome:$('uf_vend').selectedOptions[0].textContent}:null;
       fecharModal(); desenharAcesso(); }
     catch(e){ $('uf_st').innerHTML='<span class="err">'+esc(e.message)+'</span>'; $('uf_salvar').disabled=false; } };
   if(u) $('uf_excluir').onclick=async e=>{ e.preventDefault(); if(!confirm(`Excluir o usuário ${u.email}? Para só bloquear o acesso, prefira marcar como inativo.`)) return;
@@ -1414,7 +1422,7 @@ async function reverPermissoes(){
 }
 setInterval(reverPermissoes,120000);
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') reverPermissoes(); });
-api('/api/eu').then(async j=>{ API_OK=true; PERM=j.permissoes||[];
+api('/api/eu').then(async j=>{ API_OK=true; PERM=j.permissoes||[]; EU_VEND=j.vendedor||null; EU_EMAIL=String(j.usuario||'').toLowerCase();
     $('usuario').innerHTML=`${esc(j.nome||j.usuario)}<br><span>${esc(j.perfil||'')}</span>`; aplicarPermissoes(); calc(); await iniciarBling(); aplicarPermissoes(); iniciarOnline();
     const p=location.hash.slice(1)||'calc'; irPara(podePagina(p)?p:primeiraPagina()); })
   .catch(e=>{ API_OK=false;

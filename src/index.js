@@ -575,7 +575,7 @@ export default {
       if (precisa) exigir(eu, ...[].concat(precisa));
       if (url.pathname === '/api/eu' && request.method === 'GET') {
         ctx.waitUntil(comBanco(env, ctx, (db) => registrarAcesso(db, usuario)).catch(() => {}));
-        return json({ usuario, nome: eu.nome, perfil: eu.perfil, permissoes: eu.permissoes });
+        return json({ usuario, nome: eu.nome, perfil: eu.perfil, permissoes: eu.permissoes, vendedor: eu.vendedor_id ? { id: +eu.vendedor_id, nome: eu.vendedor_nome } : null });
       }
       // administração de usuários e perfis
       if (url.pathname.startsWith('/api/admin/')) {

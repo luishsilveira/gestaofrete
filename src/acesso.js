@@ -52,6 +52,9 @@ CREATE TABLE IF NOT EXISTS usuarios (
   atualizado_por TEXT,
   ultimo_acesso  TIMESTAMPTZ
 );
+-- vendedor padrão do usuário no Bling (preenche o vendedor da proposta) — 18/12/2026
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS vendedor_id BIGINT;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS vendedor_nome TEXT;
 `;
 
 // Primeira carga: perfis Administrador e Comercial e os usuários que já usavam a aplicação.
@@ -83,7 +86,7 @@ export async function carregarUsuario(db, email) {
   const e = String(email || '').trim().toLowerCase();
   if (!e || !e.includes('@')) throw new AcessoErro('Usuário não identificado pelo login.', 401, 'nao_identificado');
   const r = (await db.query(
-    `SELECT u.email, u.nome, u.ativo, u.ultimo_acesso, p.id AS perfil_id, p.nome AS perfil, p.permissoes, p.sistema
+    `SELECT u.email, u.nome, u.ativo, u.ultimo_acesso, u.vendedor_id, u.vendedor_nome, p.id AS perfil_id, p.nome AS perfil, p.permissoes, p.sistema
        FROM usuarios u JOIN perfis p ON p.id = u.perfil_id WHERE u.email = $1`, [e])).rows[0];
   if (!r) throw new AcessoErro(`O e-mail ${e} não está cadastrado na aplicação. Peça acesso ao administrador.`, 403, 'nao_cadastrado');
   if (!r.ativo) throw new AcessoErro(`O usuário ${e} está inativo. Fale com o administrador.`, 403, 'inativo');
@@ -159,7 +162,7 @@ const perfilAdmin = async (db, id) => !!(await db.query(`SELECT 1 FROM perfis WH
 
 export async function listarAcesso(db) {
   const usuarios = (await db.query(
-    `SELECT u.email, u.nome, u.ativo, u.perfil_id, p.nome AS perfil, u.criado_em, u.criado_por, u.atualizado_em, u.atualizado_por, u.ultimo_acesso
+    `SELECT u.email, u.nome, u.ativo, u.perfil_id, u.vendedor_id, u.vendedor_nome, p.nome AS perfil, u.criado_em, u.criado_por, u.atualizado_em, u.atualizado_por, u.ultimo_acesso
        FROM usuarios u JOIN perfis p ON p.id = u.perfil_id ORDER BY u.ativo DESC, lower(COALESCE(u.nome, u.email))`)).rows;
   const perfis = (await db.query(
     `SELECT p.*, (SELECT count(*) FROM usuarios u WHERE u.perfil_id = p.id) AS usuarios FROM perfis p ORDER BY p.sistema DESC, lower(p.nome)`)).rows
@@ -176,17 +179,20 @@ export async function salvarUsuario(db, d, autor) {
   const original = String(d.email_original || '').trim().toLowerCase();
   const nome = String(d.nome || '').trim().slice(0, 120) || null;
   const ativo = d.ativo !== false;
+  const vendedorId = +String(d.vendedor_id ?? '').replace(/\D/g, '') || null;
+  const vendedorNome = vendedorId ? String(d.vendedor_nome || '').trim().slice(0, 120) || null : null;
   if (original) {
     const atual = (await db.query('SELECT perfil_id, ativo FROM usuarios WHERE email = $1', [original])).rows[0];
     if (!atual) throw new AcessoErro('Usuário não encontrado.', 404, 'dados');
     const eraAdmin = atual.ativo && await perfilAdmin(db, atual.perfil_id), seraAdmin = ativo && await perfilAdmin(db, perfil.id);
     if (eraAdmin && !seraAdmin && (await outrosAdmins(db, { semEmail: original })) < 1) throw ULTIMO_ADMIN();
     if (email !== original && (await db.query('SELECT 1 FROM usuarios WHERE email = $1', [email])).rows.length) throw new AcessoErro(`O e-mail ${email} já está cadastrado.`, 400, 'dados');
-    await db.query(`UPDATE usuarios SET email = $1, nome = $2, perfil_id = $3, ativo = $4, atualizado_em = now(), atualizado_por = $5 WHERE email = $6`,
-      [email, nome, perfil.id, ativo, autor, original]);
+    await db.query(`UPDATE usuarios SET email = $1, nome = $2, perfil_id = $3, ativo = $4, atualizado_em = now(), atualizado_por = $5,
+                      vendedor_id = $7, vendedor_nome = $8 WHERE email = $6`,
+      [email, nome, perfil.id, ativo, autor, original, vendedorId, vendedorNome]);
   } else {
-    const r = await db.query(`INSERT INTO usuarios (email, nome, perfil_id, ativo, criado_por, atualizado_por) VALUES ($1,$2,$3,$4,$5,$5)
-                               ON CONFLICT (email) DO NOTHING RETURNING email`, [email, nome, perfil.id, ativo, autor]);
+    const r = await db.query(`INSERT INTO usuarios (email, nome, perfil_id, ativo, criado_por, atualizado_por, vendedor_id, vendedor_nome) VALUES ($1,$2,$3,$4,$5,$5,$6,$7)
+                               ON CONFLICT (email) DO NOTHING RETURNING email`, [email, nome, perfil.id, ativo, autor, vendedorId, vendedorNome]);
     if (!r.rows.length) throw new AcessoErro(`O e-mail ${email} já está cadastrado.`, 400, 'dados');
   }
 }
