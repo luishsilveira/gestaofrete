@@ -53,7 +53,7 @@ async function pedidoModelo(db, token, cfg, fetchImpl) {
 }
 
 // Monta o corpo do POST /pedidos/vendas a partir da proposta do Bling e do pedido modelo.
-export function corpoPedido(prop, modelo, { data = hojeSP(), teste = false, condicao = null, formaId = null, cliente = null } = {}) {
+export function corpoPedido(prop, modelo, { data = hojeSP(), teste = false, condicao = null, formaId = null, cliente = null, itensLocais = [], totalEsperado = null } = {}) {
   const c = {};
   for (const k of ['loja', 'naturezaOperacao', 'categoria', 'unidadeNegocio']) if (modelo && modelo[k] != null && idDe(modelo[k])) c[k] = { id: idDe(modelo[k]) };
   const vend = idDe(prop.vendedor) || idDe(modelo && modelo.vendedor);
@@ -73,6 +73,9 @@ export function corpoPedido(prop, modelo, { data = hojeSP(), teste = false, cond
     const o = {};
     if (idDe(i.produto)) o.produto = { id: idDe(i.produto) };
     for (const k of ['codigo', 'descricao', 'unidade', 'aliquotaIPI', 'descricaoDetalhada']) if (i[k] != null && i[k] !== '') o[k] = i[k];
+    // IPI do item: o informado na proposta daqui (a leitura da proposta no Bling pode não trazer a alíquota)
+    const loc = itensLocais.find((x) => x.produto_id && +x.produto_id === idDe(i.produto)) || itensLocais[k];
+    if (loc && loc.aliquota_ipi != null) o.aliquotaIPI = +loc.aliquota_ipi;
     o.quantidade = +i.quantidade;
     o.valor = locs[k] ? locs[k].valor : +i.valor;
     const pct = locs[k] ? locs[k].desconto : 0;
@@ -102,11 +105,13 @@ export function corpoPedido(prop, modelo, { data = hojeSP(), teste = false, cond
   // parcelas: pela condição de pagamento da proposta (feita aqui); sem condição, uma parcela no prazo e na forma do pedido modelo
   const pm = modelo && Array.isArray(modelo.parcelas) && modelo.parcelas[0];
   const dias = condicao ? lerCondicao(condicao) : null;
-  if (dias && +prop.total > 0) {
-    c.parcelas = parcelas(dias, prop.total, data, formaId || idDe(pm && pm.formaPagamento));
-  } else if (pm && +prop.total > 0) {
+  // total das parcelas: o da proposta no Bling; se ele não bater com o total calculado aqui (ex.: Bling sem o IPI), o daqui
+  const totalPed = totalEsperado != null && Math.abs(+totalEsperado - (+prop.total || 0)) > 0.05 ? +totalEsperado : +prop.total;
+  if (dias && totalPed > 0) {
+    c.parcelas = parcelas(dias, totalPed, data, formaId || idDe(pm && pm.formaPagamento));
+  } else if (pm && totalPed > 0) {
     const dias = pm.dataVencimento && modelo.data ? Math.max(0, Math.round((Date.parse(pm.dataVencimento) - Date.parse(modelo.data)) / 864e5)) : 0;
-    const par = { dataVencimento: somaDias(data, dias), valor: r2(prop.total) };
+    const par = { dataVencimento: somaDias(data, dias), valor: r2(totalPed) };
     if (idDe(pm.formaPagamento)) par.formaPagamento = { id: idDe(pm.formaPagamento) };
     c.parcelas = [par];
   }
@@ -153,9 +158,10 @@ export async function previaPedido(env, db, id, fetchImpl = fetch) {
   if (!bloqueio) bloqueio = pendenciaCliente;
   let corpo = null, modelo = null;
   if (!bloqueio) {
-    try { modelo = await pedidoModelo(db, token, cfg, fetchImpl); corpo = corpoPedido(prop, modelo, { teste, condicao: p.condicao_pagamento, formaId: p.forma_pagamento_id, cliente }); }
+    try { modelo = await pedidoModelo(db, token, cfg, fetchImpl); corpo = corpoPedido(prop, modelo, { teste, condicao: p.condicao_pagamento, formaId: p.forma_pagamento_id, cliente, itensLocais: p.itens || [], totalEsperado: p.total }); }
     catch (e) { bloqueio = e.message; }
   }
+  if (prop.total != null && Math.abs(+prop.total - +p.total) > 0.05) avisos.push(`O total da proposta no Bling (${(+prop.total).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}) é diferente do calculado aqui com o IPI (${(+p.total).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}): o pedido vai com o IPI de cada item e as parcelas pelo total daqui.`);
   if (corpo && !corpo.parcelas) avisos.push('O pedido modelo não tem parcelas: o pedido sai sem forma de pagamento (complete no Bling).');
   return {
     proposta: { id: p.id, bling_id: p.bling_id, numero: String(prop.numero ?? p.bling_numero), cliente: (prop.contato && prop.contato.nome) || p.cliente, total: prop.total ?? null },
@@ -170,7 +176,7 @@ export async function gerarPedido(env, db, id, usuario, fetchImpl = fetch) {
   const teste = conferirModo(cfg, p, prop);
   if (pendenciaCliente) throw erro(pendenciaCliente, 409);
   const modelo = await pedidoModelo(db, token, cfg, fetchImpl);
-  const corpo = corpoPedido(prop, modelo, { teste, condicao: p.condicao_pagamento, formaId: p.forma_pagamento_id, cliente });
+  const corpo = corpoPedido(prop, modelo, { teste, condicao: p.condicao_pagamento, formaId: p.forma_pagamento_id, cliente, itensLocais: p.itens || [], totalEsperado: p.total });
   const reg = (ok, msg, pedidoNum, conf) => db.query(
     `INSERT INTO bling_envios (usuario, proposta_id, proposta_numero, transportadora, valor_enviado, observacao, ok, erro, conferencia)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
@@ -195,9 +201,9 @@ export async function gerarPedido(env, db, id, usuario, fetchImpl = fetch) {
   const conf = {
     itens: Array.isArray(ped.itens) ? ped.itens.length === corpo.itens.length : null,
     frete: ped.transporte ? Math.abs((+ped.transporte.frete || 0) - corpo.transporte.frete) < 0.005 : null,
-    total_proposta: prop.total ?? null, total_pedido: ped.total ?? null,
+    total_proposta: prop.total ?? null, total_aqui: p.total ?? null, total_pedido: ped.total ?? null,
   };
-  conf.total = conf.total_proposta != null && conf.total_pedido != null ? Math.abs(conf.total_pedido - conf.total_proposta) < 0.02 : null;
+  conf.total = conf.total_pedido != null ? [conf.total_proposta, conf.total_aqui].some((t) => t != null && Math.abs(conf.total_pedido - t) < 0.02) : null;
   const ok = conf.itens !== false && conf.frete !== false && conf.total !== false;
   await db.query('UPDATE propostas_app SET pedido_id = $2, pedido_numero = $3, pedido_total = $4, pedido_em = now(), pedido_por = $5 WHERE id = $1',
     [id, pedidoId, ped.numero != null ? String(ped.numero) : null, ped.total != null ? r2(ped.total) : null, usuario]);

@@ -42,7 +42,7 @@ const propostas = {
 };
 let proximo = 400; const chamadas = [];
 const contatosNovos = [];
-let blingLiquido = false;
+let blingLiquido = false, blingSemIPI = false;
 const contatosCad = { 9: { id: 9, nome: 'MAICON BEDIN', tipo: 'F', numeroDocumento: '25521630848',
   endereco: { geral: { endereco: 'Rua A', numero: '10', complemento: '', bairro: 'Centro', cep: '01310-100', municipio: 'São Paulo', uf: 'SP' } } } };
 let proximoPed = 900, recusarPedido = false, totalPedido = null;
@@ -58,6 +58,7 @@ globalThis.fetch = async (url, opt = {}) => {
     const id = ++proximo;
     propostas[id] = { ...structuredClone(b), id, numero: 160000 + id, total: 999,
       itens: b.itens.map((i, k) => { const { descricao, ...resto } = i; return { ...resto, id: 7000 + k }; }) };
+    if (blingSemIPI) propostas[id].itens = propostas[id].itens.map(({ aliquotaIPI, ...x }) => x); // a leitura não traz a alíquota
     if (blingLiquido) { // como o Bling real: devolve o preço já com o desconto e o total de produtos
       propostas[id].itens = propostas[id].itens.map((i) => ({ ...i, valor: Math.round(i.valor * (1 - (+i.desconto || 0) / 100) * 1e10) / 1e10 }));
       propostas[id].totalProdutos = Math.round(propostas[id].itens.reduce((t, i) => t + i.quantidade * i.valor, 0) * 100) / 100;
@@ -232,7 +233,7 @@ const blingPid = (await api(`/api/propostas-app/${pid}`)).j.bling_id;
 recusarPedido = true;
 r = await api(`/api/propostas-app/${pid}/pedido`, 'POST', {});
 t('pedido recusado mostra o campo e libera nova tentativa', r.status === 400 && r.j.erro.includes('parcelas') && !(await api(`/api/propostas-app/${pid}`)).j.pedido_em);
-recusarPedido = false; totalPedido = propostas[blingPid].total;
+recusarPedido = false; propostas[blingPid].total = (await api(`/api/propostas-app/${pid}`)).j.total; totalPedido = propostas[blingPid].total; // Bling real: total = o calculado aqui
 r = await api(`/api/propostas-app/${pid}/pedido`, 'POST', {});
 const pp = chamadas.filter((x) => x.m === 'POSTPED').pop().b;
 t('gera o pedido', r.status === 200 && r.j.ok && r.j.pedido.numero === String(5000 + proximoPed) && r.j.proposta.pedido_numero === r.j.pedido.numero);
@@ -290,7 +291,7 @@ r = await api(`/api/propostas-app/${idc}/enviar`, 'POST', {});
 const postC = chamadas.filter((x) => x.m === 'POST').pop().b;
 t('proposta: condição nas observações', r.status === 200 && postC.observacoes.split('\n').includes('Condição de pagamento: 30/60/90 dias – Boleto'));
 const blingC = (await api(`/api/propostas-app/${idc}`)).j.bling_id;
-totalPedido = propostas[blingC].total;
+propostas[blingC].total = (await api(`/api/propostas-app/${idc}`)).j.total; totalPedido = propostas[blingC].total;
 r = await api(`/api/propostas-app/${idc}/pedidoprevia`);
 t('prévia do pedido com as 3 parcelas', r.status === 200 && r.j.resumo.parcelas.length === 3 && r.j.resumo.parcelas.every((x) => x.formaPagamento.id === 66));
 r = await api(`/api/propostas-app/${idc}/pedido`, 'POST', {});
@@ -403,6 +404,24 @@ r = await api('/api/propostas-app', 'POST', { ...r.j.proposta, vendedor_id: 77, 
 r = await api(`/api/propostas-app/${idV}/enviar`, 'POST', {});
 t('troca de vendedor no PUT', chamadas.filter((x) => x.m === 'PUT').pop().b.vendedor.id === 77);
 
+// ---------- IPI: o Bling não devolve a alíquota na leitura da proposta
+await api('/api/bling/envio-config', 'POST', { modo: 'teste', numero_teste: '159504' });
+blingSemIPI = true;
+r = await api('/api/propostas-app', 'POST', { ...loc, itens: [{ ...loc.itens[0], aliquota_ipi: 6.5 }], frete_original: 10, condicao_pagamento: '30/60', forma_pagamento_id: 66, forma_pagamento: 'Boleto' });
+const idIPI = r.j.id, totalAqui = r.j.total;
+r = await api(`/api/propostas-app/${idIPI}/enviar`, 'POST', {});
+t('IPI do item mantido aqui depois do envio', r.status === 200 && r.j.proposta.itens[0].aliquota_ipi === 6.5);
+const blIPI = r.j.proposta.bling_id;
+propostas[blIPI].total = 210; // total no Bling sem o IPI
+r = await api(`/api/propostas-app/${idIPI}/pedidoprevia`);
+t('prévia avisa total do Bling diferente (sem IPI)', r.j.avisos.some((a) => a.includes('com o IPI')));
+totalPedido = totalAqui;
+r = await api(`/api/propostas-app/${idIPI}/pedido`, 'POST', {});
+const pIPI = chamadas.filter((x) => x.m === 'POSTPED').pop().b;
+t('pedido leva o IPI de cada item', pIPI.itens[0].aliquotaIPI === 6.5);
+t('parcelas pelo total daqui (com IPI)', Math.abs(pIPI.parcelas.reduce((a, x) => a + x.valor, 0) - totalAqui) < 0.005 && r.j.ok);
+blingSemIPI = false; totalPedido = null;
+
 // ---------- cadastro de cliente novo
 const { cpfValido, cnpjValido } = await import('../src/clienteApp.js');
 t('valida CPF e CNPJ', cpfValido('529.982.247-25') && !cpfValido('529.982.247-24') && cnpjValido('11.222.333/0001-81') && !cnpjValido('11.222.333/0001-82'));
@@ -413,9 +432,10 @@ r = await api('/api/propostas-app/cliente-novo', 'POST', { ...novoCli, documento
 t('recusa CNPJ inválido', r.status === 400 && r.j.erro.includes('CNPJ'));
 r = await api('/api/propostas-app/cliente-novo', 'POST', { ...novoCli, indicador_ie: 1 });
 t('contribuinte exige IE', r.status === 400 && r.j.erro.includes('inscrição estadual'));
-r = await api('/api/propostas-app/cliente-novo', 'POST', novoCli);
+r = await api('/api/propostas-app/cliente-novo', 'POST', { ...novoCli, vendedor_id: '79', observacoes: 'Cliente indicado pelo representante' });
 const pc1 = chamadas.filter((x) => x.m === 'POSTCLI').pop().b;
 t('cria o cliente no Bling', r.status === 201 && r.j.id === 7777 && r.j.cep === '95700000' && r.j.uf === 'RS');
+t('cliente: vendedor e observações vão para o Bling', pc1.vendedor && pc1.vendedor.id === 79 && pc1.observacoes === 'Cliente indicado pelo representante');
 t('corpo do contato', pc1.tipo === 'J' && pc1.numeroDocumento === '11222333000181' && pc1.indicadorIe === 2 && !('ie' in pc1) && pc1.endereco.geral.cep === '95700-000' && pc1.endereco.geral.municipio === 'BENTO GONCALVES');
 r = await api('/api/propostas-app/cliente-novo', 'POST', novoCli);
 t('não duplica: devolve o contato existente', r.status === 409 && r.j.codigo === 'ja_existe' && r.j.contato.id === 7777);

@@ -842,6 +842,8 @@ function formClienteNovo(){
       ${C('cep','CEP','c2','inputmode="numeric"')}${C('endereco','Endereço (rua)','c4')}
       ${C('numero','Número','c2')}${C('complemento','Complemento','c2')}${C('bairro','Bairro','c2')}
       ${C('municipio','Cidade','c4')}${C('uf','UF','c2','maxlength="2" style="text-transform:uppercase"')}
+      <div class="c3"><label>Vendedor (Bling)</label><select id="cn_vendedor"><option value="">— nenhum —</option></select></div>
+      <div class="c6"><label>Observações</label><textarea id="cn_observacoes" rows="2" style="width:100%;box-sizing:border-box;font-family:inherit"></textarea></div>
     </div><p class="small" id="cn_st" style="margin-top:10px">Antes de criar, o sistema confere se o CPF/CNPJ já existe no Bling.</p></div>
     <div class="modal-rod"><span class="esp"></span><button class="btn btn2" data-fechar>Cancelar</button><button class="btn" id="cn_salvar">Cadastrar no Bling e usar na proposta</button></div>`);
   const st=(m,c='small')=>{ $('cn_st').className=c; $('cn_st').innerHTML=m; };
@@ -861,7 +863,7 @@ function formClienteNovo(){
   let confirmarNome=false;
   $('cn_salvar').onclick=async()=>{ $('cn_salvar').disabled=true; st('Cadastrando no Bling…');
     const d0=Object.fromEntries(['tipo','documento','nome','fantasia','indicador_ie','ie','email','telefone','celular','cep','endereco','numero','complemento','bairro','municipio','uf'].map(k=>[k,$('cn_'+k).value]));
-    const d={...d0,sem_documento:$('cn_semdoc').checked,confirmar_nome:confirmarNome};
+    const d={...d0,vendedor_id:$('cn_vendedor').value||null,observacoes:$('cn_observacoes').value,sem_documento:$('cn_semdoc').checked,confirmar_nome:confirmarNome};
     try{ const c=await api('/api/propostas-app/cliente-novo',jsonPost(d)); fecharModal();
       await escolherClientePA({id:c.id,nome:c.nome,documento:c.documento});
       $('pa_status').innerHTML=`<span class="ok-txt">Cliente ${esc(c.nome)} cadastrado no Bling (código ${c.id}) e escolhido na proposta.</span>`; }
@@ -870,6 +872,10 @@ function formClienteNovo(){
         if($('cn_mesmo')) $('cn_mesmo').onclick=()=>{ confirmarNome=true; $('cn_salvar').click(); };
         $('cn_usar').onclick=async()=>{ fecharModal(); await escolherClientePA(e.contato); }; }
       else st(esc(e.message),'aviso'); } };
+  // vendedor: o da proposta (ou o do usuário)
+  (async()=>{ let L=PA_VENDS; if(!L){ try{ L=PA_VENDS=(await api('/api/propostas-app/vendedores')).vendedores; }catch(e){ L=[]; } }
+    const at=String((PA&&PA.vendedor_id)||(EU_VEND&&EU_VEND.id)||''); const sel=$('cn_vendedor'); if(!sel) return;
+    sel.innerHTML='<option value="">— nenhum —</option>'+L.map(v=>`<option value="${v.id}">${esc(v.nome)}</option>`).join(''); sel.value=at; })();
   tipo(); $('cn_documento').focus();
 }
 $('pa_cli_novo').onclick=e=>{ e.preventDefault(); if(PA) formClienteNovo(); };

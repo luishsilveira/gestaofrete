@@ -218,13 +218,16 @@ export function itensDeBling(b) {
 }
 // Completa código e descrição que o Bling não devolveu: primeiro pelos itens daqui (mesma posição/produto), depois pelo cadastro de produtos.
 async function completarItens(db, itens, locais = []) {
+  const acha = (i, k) => locais.find((x) => x.produto_id && +x.produto_id === +i.produto_id) || locais[k] || {};
+  // IPI: o Bling nem sempre devolve a alíquota do item na leitura; fica a informada aqui
+  itens = itens.map((i, k) => (i.aliquota_ipi == null && acha(i, k).aliquota_ipi != null ? { ...i, aliquota_ipi: acha(i, k).aliquota_ipi } : i));
   const falta = itens.filter((i) => !i.codigo || !i.descricao);
   if (!falta.length) return itens;
   const ids = [...new Set(falta.map((i) => i.produto_id).filter(Boolean))];
   const cad = ids.length ? (await db.query('SELECT id, codigo, nome FROM produtos_bling WHERE id = ANY($1::bigint[])', [ids]).catch(() => ({ rows: [] }))).rows : [];
   return itens.map((i, k) => {
     if (i.codigo && i.descricao) return i;
-    const l = locais.find((x) => x.produto_id && +x.produto_id === +i.produto_id) || locais[k] || {};
+    const l = acha(i, k);
     const c = cad.find((x) => +x.id === +i.produto_id) || {};
     return { ...i, codigo: i.codigo || l.codigo || c.codigo || null, descricao: i.descricao || l.descricao || c.nome || null };
   });

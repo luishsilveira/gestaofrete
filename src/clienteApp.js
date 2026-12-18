@@ -89,6 +89,8 @@ function lerFormulario(d) {
       ...(email ? { email } : {}),
       ...(so(d.telefone) ? { telefone: so(d.telefone) } : {}),
       ...(so(d.celular) ? { celular: so(d.celular) } : {}),
+      ...(+so(d.vendedor_id) > 0 ? { vendedor: { id: +so(d.vendedor_id) } } : {}),
+      ...(txt(d.observacoes, 2000) ? { observacoes: txt(d.observacoes, 2000) } : {}),
       endereco: { geral: {
         endereco, numero: txt(d.numero, 10) || 'S/N', complemento: txt(d.complemento, 60), bairro: txt(d.bairro, 60),
         cep: cep.replace(/(\d{5})(\d{3})/, '$1-$2'), municipio, uf,
