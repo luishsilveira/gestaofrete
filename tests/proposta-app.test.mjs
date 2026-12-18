@@ -386,6 +386,18 @@ t('cria o cliente no Bling', r.status === 201 && r.j.id === 7777 && r.j.cep === 
 t('corpo do contato', pc1.tipo === 'J' && pc1.numeroDocumento === '11222333000181' && pc1.indicadorIe === 2 && !('ie' in pc1) && pc1.endereco.geral.cep === '95700-000' && pc1.endereco.geral.municipio === 'BENTO GONCALVES');
 r = await api('/api/propostas-app/cliente-novo', 'POST', novoCli);
 t('não duplica: devolve o contato existente', r.status === 409 && r.j.codigo === 'ja_existe' && r.j.contato.id === 7777);
+
+// ---------- cliente sem CPF/CNPJ
+const semDoc = { tipo: 'F', sem_documento: true, nome: 'Fulano Sem Documento', cep: '95700-000', endereco: 'RUA A', numero: '1', bairro: 'CENTRO', municipio: 'BENTO GONCALVES', uf: 'RS' };
+r = await api('/api/propostas-app/cliente-novo', 'POST', semDoc);
+const pSD = chamadas.filter((x) => x.m === 'POSTCLI').pop().b;
+t('cadastra sem CPF/CNPJ', r.status === 201 && !('numeroDocumento' in pSD) && pSD.indicadorIe === 9 && r.j.semDocumento === true);
+r = await api('/api/propostas-app/cliente-novo', 'POST', { ...semDoc, nome: 'Maicon Bedin' });
+t('sem documento: avisa quando já existe contato com o mesmo nome', r.status === 409 && r.j.codigo === 'ja_existe' && r.j.contato.id === 9);
+r = await api('/api/propostas-app/cliente-novo', 'POST', { ...semDoc, nome: 'Maicon Bedin', confirmar_nome: true });
+t('sem documento: cadastra mesmo assim quando o usuário confirma', r.status === 201);
+r = await api('/api/propostas-app/cliente-novo', 'POST', { ...semDoc, sem_documento: false, documento: '' });
+t('com documento continua obrigatório e validado', r.status === 400 && r.j.erro.includes('CPF'));
 await api('/api/bling/envio-config', 'POST', { modo: 'desligado', numero_teste: '159504' });
 r = await api('/api/propostas-app/cliente-novo', 'POST', { ...novoCli, documento: '529.982.247-25', tipo: 'F', nome: 'Fulano de Tal' });
 t('modo desligado bloqueia', r.status === 409 && r.j.erro.includes('desligado'));

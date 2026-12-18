@@ -56,10 +56,17 @@ async function contatoPorDocumento(token, doc, fetchImpl) {
   return ((j && j.data) || []).find((c) => so(c.numeroDocumento) === doc) || null;
 }
 
+const normNome = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+async function contatoPorNome(token, nome, fetchImpl) {
+  const j = await blingGet(token, `/contatos?pagina=1&limite=50&pesquisa=${encodeURIComponent(nome)}`, fetchImpl);
+  return ((j && j.data) || []).find((c) => normNome(c.nome) === normNome(nome)) || null;
+}
 function lerFormulario(d) {
   const tipo = d.tipo === 'F' ? 'F' : 'J';
-  const doc = so(d.documento);
-  if (tipo === 'J' ? !cnpjValido(doc) : !cpfValido(doc)) throw erro(tipo === 'J' ? 'CNPJ inválido.' : 'CPF inválido.');
+  // sem CPF/CNPJ: permitido (o Bling aceita), mas a NF-e exige o documento do destinatário
+  const semDoc = d.sem_documento === true || d.sem_documento === 'true' || d.sem_documento === '1';
+  const doc = semDoc ? '' : so(d.documento);
+  if (!semDoc && (tipo === 'J' ? !cnpjValido(doc) : !cpfValido(doc))) throw erro(tipo === 'J' ? 'CNPJ inválido.' : 'CPF inválido.');
   const nome = txt(d.nome, 120);
   if (nome.length < 3) throw erro('Informe o nome (ou a razão social).');
   const cep = so(d.cep);
@@ -70,13 +77,13 @@ function lerFormulario(d) {
   if (!municipio || !endereco) throw erro('Informe o endereço e a cidade.');
   const email = txt(d.email, 120);
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw erro('E-mail inválido.');
-  const indIe = [1, 2, 9].includes(+d.indicador_ie) ? +d.indicador_ie : (tipo === 'F' ? 9 : 1);
+  const indIe = semDoc ? 9 : [1, 2, 9].includes(+d.indicador_ie) ? +d.indicador_ie : (tipo === 'F' ? 9 : 1);
   const ie = so(d.ie) || (String(d.ie || '').trim().toUpperCase() === 'ISENTO' ? 'ISENTO' : '');
   if (indIe === 1 && !ie) throw erro('Contribuinte de ICMS: informe a inscrição estadual (ou escolha "Isento" / "Não contribuinte").');
   return {
     doc,
     corpo: {
-      nome, tipo, numeroDocumento: doc, situacao: 'A',
+      nome, tipo, ...(doc ? { numeroDocumento: doc } : {}), situacao: 'A',
       ...(txt(d.fantasia, 120) ? { fantasia: txt(d.fantasia, 120) } : {}),
       indicadorIe: indIe, ...(indIe === 1 ? { ie } : {}),
       ...(email ? { email } : {}),
@@ -95,9 +102,11 @@ export async function criarCliente(env, db, d, usuario, fetchImpl = fetch) {
   if (cfg.modo === 'desligado') throw erro('O envio para o Bling está desligado (Configurações → Envio para o Bling).', 409);
   const { doc, corpo } = lerFormulario(d);
   const token = await tokenValido(env, db, fetchImpl);
-  const existe = await contatoPorDocumento(token, doc, fetchImpl);
-  if (existe) throw erro(`Este ${corpo.tipo === 'J' ? 'CNPJ' : 'CPF'} já está cadastrado no Bling: ${existe.nome} (código ${existe.id}).`, 409,
-    { codigo: 'ja_existe', contato: { id: +existe.id, nome: existe.nome, documento: existe.numeroDocumento || doc } });
+  // não duplica: pelo CPF/CNPJ; sem documento, pelo nome igual (sem acento/pontuação) — a não ser que o usuário confirme
+  const existe = doc ? await contatoPorDocumento(token, doc, fetchImpl) : (d.confirmar_nome ? null : await contatoPorNome(token, corpo.nome, fetchImpl));
+  if (existe) throw erro(doc ? `Este ${corpo.tipo === 'J' ? 'CNPJ' : 'CPF'} já está cadastrado no Bling: ${existe.nome} (código ${existe.id}).`
+    : `Já existe no Bling um contato com este nome: ${existe.nome} (código ${existe.id}${existe.numeroDocumento ? ', documento ' + existe.numeroDocumento : ', sem CPF/CNPJ'}).`, 409,
+  { codigo: 'ja_existe', semDocumento: !doc, contato: { id: +existe.id, nome: existe.nome, documento: existe.numeroDocumento || doc } });
   const reg = (ok, msg, id) => db.query(`INSERT INTO bling_envios (usuario, observacao, ok, erro, conferencia) VALUES ($1,$2,$3,$4,$5)`,
     [usuario, `Cadastro do cliente ${corpo.nome} (${doc})${id ? ' · contato ' + id : ''} pela tela Propostas`, ok, msg, null]).catch(() => null);
   let id;
@@ -107,5 +116,5 @@ export async function criarCliente(env, db, d, usuario, fetchImpl = fetch) {
     if (!id) throw erro('O Bling não devolveu o código do contato criado.', 502);
   } catch (e) { await reg(false, e.message, null); throw e; }
   await reg(true, null, id);
-  return { id, nome: corpo.nome, documento: doc, cep: so(corpo.endereco.geral.cep), cidade: corpo.endereco.geral.municipio, uf: corpo.endereco.geral.uf };
+  return { id, nome: corpo.nome, documento: doc || null, semDocumento: !doc, cep: so(corpo.endereco.geral.cep), cidade: corpo.endereco.geral.municipio, uf: corpo.endereco.geral.uf };
 }

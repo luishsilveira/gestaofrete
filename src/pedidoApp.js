@@ -141,6 +141,7 @@ async function preparar(env, db, id, fetchImpl) {
     const { faltam } = enderecoContato(cliente);
     if (faltam.length) pendenciaCliente = `O cadastro do cliente ${cliente.nome || ''} (código ${cliente.id}) no Bling está sem: ${faltam.join(', ')}. Complete o cadastro no Bling (Cadastros → Contatos) e gere o pedido de novo — sem endereço o Bling não emite a nota fiscal.`;
   }
+  if (cliente && !String(cliente.numeroDocumento || '').replace(/\D/g, '')) avisos.push(`O cliente ${cliente.nome || ''} não tem CPF/CNPJ no Bling: o pedido pode ser gerado, mas a NF-e exige o documento do destinatário. Complete o cadastro no Bling antes de faturar.`);
   return { p, prop, cfg, token, avisos, cliente, pendenciaCliente };
 }
 

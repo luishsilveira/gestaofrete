@@ -816,6 +816,7 @@ function formClienteNovo(){
       <div class="c2"><label>Tipo</label><select id="cn_tipo"><option value="J">Pessoa jurídica (CNPJ)</option><option value="F">Pessoa física (CPF)</option></select></div>
       <div class="c2"><label id="cn_doc_rot">CNPJ</label><input id="cn_documento" inputmode="numeric"></div>
       <div class="c2" style="align-self:end"><button class="btn btn2" id="cn_buscar" type="button">Preencher pelo CNPJ</button></div>
+      <div class="c6"><label class="chk" style="margin:4px 0"><input type="checkbox" id="cn_semdoc"> Cadastrar sem CPF/CNPJ (o Bling aceita, mas a nota fiscal exige o documento: complete antes de faturar)</label></div>
       ${C('nome','Nome / razão social','c4')}${C('fantasia','Nome fantasia','c2')}
       <div class="c2"><label>Inscrição estadual</label><select id="cn_indicador_ie"><option value="1">Contribuinte (tem IE)</option><option value="2">Contribuinte isento</option><option value="9">Não contribuinte</option></select></div>
       ${C('ie','Nº da IE','c2','inputmode="numeric"')}${C('email','E-mail','c2','type="email"')}
@@ -827,9 +828,10 @@ function formClienteNovo(){
     </div><p class="small" id="cn_st" style="margin-top:10px">Antes de criar, o sistema confere se o CPF/CNPJ já existe no Bling.</p></div>
     <div class="modal-rod"><span class="esp"></span><button class="btn btn2" data-fechar>Cancelar</button><button class="btn" id="cn_salvar">Cadastrar no Bling e usar na proposta</button></div>`);
   const st=(m,c='small')=>{ $('cn_st').className=c; $('cn_st').innerHTML=m; };
+  const semdoc=()=>{ const s=$('cn_semdoc').checked; $('cn_documento').disabled=s; if(s){ $('cn_documento').value=''; $('cn_indicador_ie').value='9'; } $('cn_buscar').classList.toggle('hide',s||$('cn_tipo').value!=='J'); ie(); };
   const tipo=()=>{ const j=$('cn_tipo').value==='J'; $('cn_doc_rot').textContent=j?'CNPJ':'CPF'; $('cn_buscar').classList.toggle('hide',!j); if(!j) $('cn_indicador_ie').value='9'; else if($('cn_indicador_ie').value==='9') $('cn_indicador_ie').value='1'; ie(); };
   const ie=()=>{ $('cn_ie').disabled=$('cn_indicador_ie').value!=='1'; if($('cn_ie').disabled) $('cn_ie').value=''; };
-  $('cn_tipo').onchange=tipo; $('cn_indicador_ie').onchange=ie; ie();
+  $('cn_tipo').onchange=()=>{ tipo(); semdoc(); }; $('cn_indicador_ie').onchange=ie; $('cn_semdoc').onchange=semdoc; ie();
   const preencher=o=>Object.entries(o).forEach(([k,v])=>{ const e=$('cn_'+k); if(e&&v!=null&&v!=='') e.value=v; });
   $('cn_buscar').onclick=async()=>{ st('Consultando o CNPJ…');
     try{ const d=await api('/api/propostas-app/cnpj?c='+$('cn_documento').value.replace(/\D/g,''));
@@ -839,13 +841,16 @@ function formClienteNovo(){
   $('cn_documento').addEventListener('keydown',e=>{ if(e.key==='Enter'&&$('cn_tipo').value==='J'){ e.preventDefault(); $('cn_buscar').click(); } });
   $('cn_cep').addEventListener('change',async()=>{ const c=$('cn_cep').value.replace(/\D/g,''); if(c.length!==8) return;
     try{ const j=await buscaJSON(`https://viacep.com.br/ws/${c}/json/`); if(j&&!j.erro){ if(!$('cn_endereco').value) $('cn_endereco').value=j.logradouro||''; if(!$('cn_bairro').value) $('cn_bairro').value=j.bairro||''; $('cn_municipio').value=j.localidade||$('cn_municipio').value; $('cn_uf').value=j.uf||$('cn_uf').value; } }catch(e){} });
+  let confirmarNome=false;
   $('cn_salvar').onclick=async()=>{ $('cn_salvar').disabled=true; st('Cadastrando no Bling…');
-    const d=Object.fromEntries(['tipo','documento','nome','fantasia','indicador_ie','ie','email','telefone','celular','cep','endereco','numero','complemento','bairro','municipio','uf'].map(k=>[k,$('cn_'+k).value]));
+    const d0=Object.fromEntries(['tipo','documento','nome','fantasia','indicador_ie','ie','email','telefone','celular','cep','endereco','numero','complemento','bairro','municipio','uf'].map(k=>[k,$('cn_'+k).value]));
+    const d={...d0,sem_documento:$('cn_semdoc').checked,confirmar_nome:confirmarNome};
     try{ const c=await api('/api/propostas-app/cliente-novo',jsonPost(d)); fecharModal();
       await escolherClientePA({id:c.id,nome:c.nome,documento:c.documento});
       $('pa_status').innerHTML=`<span class="ok-txt">Cliente ${esc(c.nome)} cadastrado no Bling (código ${c.id}) e escolhido na proposta.</span>`; }
     catch(e){ $('cn_salvar').disabled=false;
-      if(e.codigo==='ja_existe'&&e.contato){ st(`${esc(e.message)} <button class="btn btn-mini" id="cn_usar">Usar este cliente</button>`,'aviso');
+      if(e.codigo==='ja_existe'&&e.contato){ st(`${esc(e.message)} <button class="btn btn-mini" id="cn_usar">Usar este cliente</button>${$('cn_semdoc').checked?' <button class="btn btn-mini btn2" id="cn_mesmo">É outra pessoa: cadastrar assim mesmo</button>':''}`,'aviso');
+        if($('cn_mesmo')) $('cn_mesmo').onclick=()=>{ confirmarNome=true; $('cn_salvar').click(); };
         $('cn_usar').onclick=async()=>{ fecharModal(); await escolherClientePA(e.contato); }; }
       else st(esc(e.message),'aviso'); } };
   tipo(); $('cn_documento').focus();
